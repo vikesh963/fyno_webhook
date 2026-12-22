@@ -1,6 +1,7 @@
 """Fyno delivery-report webhook + performance dashboard.
 
 POST /api/FynoWebhook      Fyno callback (Bearer token from /token, see WEBHOOK_AUTH)
+GET|POST /api/FynoWebhook?fyno_token=X   Fyno endpoint verification: answers X (no login)
 POST /token                OAuth token (client_credentials for Fyno, password for scripts)
 GET  /login                sign-in page; POST /auth/login, POST /auth/logout, GET /auth/me
 GET  /health               liveness, buffer depth of this worker (no login)
@@ -12,7 +13,9 @@ GET  /test, /api/test/...  test console, only when TEST_MODE=1      (admin)
 from __future__ import annotations
 
 import asyncio
+import hmac
 import logging
+import re
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -81,8 +84,38 @@ def _page(name: str) -> FileResponse:
 # ---------------------------------------------------------------------------
 # Webhook: no DB call in the request. Check auth, parse, buffer, answer.
 # ---------------------------------------------------------------------------
+_VERIFY_TOKEN = re.compile(r"^[A-Za-z0-9_\-.]{1,256}$")
+
+
+def _fyno_verification(request: Request) -> Response | None:
+    """Fyno "Web Token" verification: Fyno calls the URL with ?fyno_token=<value> (and
+    ?user_token=<value> if one was typed in Fyno) and expects the same value back.
+    Answered without login because Fyno's check sends none; only a plain token is echoed,
+    as text/plain, so the endpoint cannot be used to reflect script into a page."""
+    token = request.query_params.get("fyno_token")
+    if token is None:
+        return None
+    expected = settings.fyno_verify_user_token
+    if expected and not hmac.compare_digest(
+            request.query_params.get("user_token", "").encode(), expected.encode()):
+        return _reply(401, b'{"status":"unauthorized"}')
+    if not _VERIFY_TOKEN.match(token):
+        return _reply(400, b'{"status":"invalid fyno_token"}')
+    logging.getLogger("fyno").info("fyno endpoint verification answered")
+    return Response(content=token, media_type="text/plain",
+                    headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
+
+
+@app.get("/api/FynoWebhook")
+async def fyno_webhook_verify(request: Request) -> Response:
+    return _fyno_verification(request) or _reply(405, b'{"status":"use POST"}', {"Allow": "POST"})
+
+
 @app.post("/api/FynoWebhook")
 async def fyno_webhook(request: Request) -> Response:
+    verify = _fyno_verification(request)
+    if verify is not None:
+        return verify
     if not await security.webhook_allowed(request):
         return _reply(401, b'{"status":"unauthorized"}', {"WWW-Authenticate": "Bearer"})
 

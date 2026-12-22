@@ -14,6 +14,9 @@ class Settings(BaseSettings):
     #   off    - no check (local testing only)
     webhook_auth: str = "oauth"
     webhook_token: str = ""
+    # Fyno "Web Token" endpoint verification: if set, Fyno's user_token (the optional "Token"
+    # you type in Fyno) must equal this before fyno_token is echoed back. Empty = echo for anyone.
+    fyno_verify_user_token: str = ""
 
     # Signs session cookies and OAuth tokens. REQUIRED, same value on every worker/server.
     # Generate: python -c "import secrets; print(secrets.token_urlsafe(48))"
