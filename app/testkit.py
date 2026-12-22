@@ -70,7 +70,7 @@ async def webhook_headers(pool) -> dict[str, str]:
     from . import security
 
     mode = settings.webhook_auth
-    if mode == "off":
+    if mode in ("off", "optional"):
         return {}
     if mode in ("token", "either") and settings.webhook_token:
         return {"X-Webhook-Token": settings.webhook_token}

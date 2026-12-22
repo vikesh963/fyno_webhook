@@ -11,6 +11,7 @@ class Settings(BaseSettings):
     #   oauth  - Authorization: Bearer <token from POST /token>   (Fyno > OAUTH tab)   [default]
     #   token  - X-Webhook-Token: <WEBHOOK_TOKEN>                  (Fyno > HEADERS tab)
     #   either - accept both
+    #   optional - no auth accepted; if a token or header IS sent it must be valid
     #   off    - no check (local testing only)
     webhook_auth: str = "oauth"
     webhook_token: str = ""

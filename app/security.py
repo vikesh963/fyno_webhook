@@ -59,8 +59,11 @@ def init(get_pool) -> None:
         raise RuntimeError(
             "SECRET_KEY is missing or shorter than 32 characters. Generate one with:\n"
             '  python -c "import secrets; print(secrets.token_urlsafe(48))"')
-    if settings.webhook_auth not in ("oauth", "token", "either", "off"):
-        raise RuntimeError("WEBHOOK_AUTH must be oauth, token, either or off")
+    if settings.webhook_auth not in ("oauth", "token", "either", "optional", "off"):
+        raise RuntimeError("WEBHOOK_AUTH must be oauth, token, either, optional or off")
+    if settings.webhook_auth in ("optional", "off"):
+        logging.getLogger("fyno").warning(
+            "WEBHOOK_AUTH=%s: the webhook accepts callbacks without a token", settings.webhook_auth)
     if settings.webhook_auth in ("token", "either") and len(settings.webhook_token) < 16:
         raise RuntimeError("WEBHOOK_TOKEN must be at least 16 characters when WEBHOOK_AUTH uses it")
 
@@ -204,7 +207,16 @@ async def webhook_allowed(request: Request) -> bool:
     mode = settings.webhook_auth
     if mode == "off":
         return True
-    if mode in ("token", "either"):
+    if mode == "optional":
+        # no credentials -> accepted; credentials sent -> they must be valid (oauth/API token
+        # or the shared header), so a wrong or expired token is still reported as 401
+        sent = request.headers.get("x-webhook-token")
+        if sent is not None:
+            return bool(settings.webhook_token) and hmac.compare_digest(
+                sent.encode(), settings.webhook_token.encode())
+        if request.headers.get("authorization") is None:
+            return True
+    elif mode in ("token", "either"):
         sent = request.headers.get("x-webhook-token")
         if sent and hmac.compare_digest(sent.encode(), settings.webhook_token.encode()):
             return True

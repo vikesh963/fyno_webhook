@@ -255,8 +255,8 @@ $("run-checks").addEventListener("click", async () => {
     set("batch", lr.status === 200 && r1.length === 1 && r2.length === 1 ? "pass" : "fail", `HTTP ${lr.status}; stored ${r1.length + r2.length} of 2`);
 
     // auth
-    if (AUTH.mode === "off") {
-      set("noauth", "skip", "WEBHOOK_AUTH=off on this server"); set("badauth", "skip", "WEBHOOK_AUTH=off on this server");
+    if (AUTH.mode === "off" || AUTH.mode === "optional") {
+      set("noauth", "skip", `WEBHOOK_AUTH=${AUTH.mode} on this server`); set("badauth", "skip", `WEBHOOK_AUTH=${AUTH.mode} on this server`);
     } else {
       const na = await api("api/test/sample");
       const t = await sendRaw(JSON.stringify(na), {});

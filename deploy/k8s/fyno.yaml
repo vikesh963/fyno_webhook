@@ -86,7 +86,9 @@ spec:
             - {name: DATABASE_URL, value: "postgresql://fyno:$(DB_PASSWORD)@fyno-postgres:5432/fyno"}
             - name: SECRET_KEY
               valueFrom: {secretKeyRef: {name: fyno-secrets, key: SECRET_KEY}}
-            - {name: WEBHOOK_AUTH, value: oauth}
+            # optional = callbacks without a token are accepted; a token that IS sent must be valid.
+            # Set back to "oauth" to require a token again (then Build Now in Jenkins).
+            - {name: WEBHOOK_AUTH, value: optional}
             - {name: TEST_MODE, value: "0"}
             - {name: COOKIE_SECURE, value: "1"}
             - {name: WORKERS, value: "3"}

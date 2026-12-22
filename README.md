@@ -236,7 +236,7 @@ PostgreSQL: `max_connections` must cover `WORKERS x DB_POOL_MAX` plus your other
 |---|---|---|
 | `DATABASE_URL` | | PostgreSQL DSN |
 | `SECRET_KEY` | (required) | Signs sessions and tokens; at least 32 characters, same on all servers |
-| `WEBHOOK_AUTH` | oauth | `oauth`, `token`, `either` or `off` (testing only) |
+| `WEBHOOK_AUTH` | oauth | `oauth`, `token`, `either`, `optional` (no auth accepted; a token that is sent must be valid) or `off` (testing only). Live server: `optional` |
 | `WEBHOOK_TOKEN` | empty | Shared header value for `token` / `either` (at least 16 characters) |
 | `ACCESS_TOKEN_MINUTES` / `SESSION_HOURS` | 60 / 8 | Token and login lifetimes |
 | `COOKIE_SECURE` | 1 | Session cookie over HTTPS only |
