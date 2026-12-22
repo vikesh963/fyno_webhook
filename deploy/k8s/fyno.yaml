@@ -1,7 +1,7 @@
 # Fyno webhook on k3s. Everything lives in its own namespace "fyno" with CPU/memory limits,
 # so it cannot take resources from other projects on the node.
 # The namespace and its secrets (fyno-secrets) are created once by deploy/deploy.sh, never
-# stored in git. IMAGE_TAG and FYNO_HOST are replaced by deploy.sh.
+# stored in git. IMAGE_TAG and FYNO_RULE (Host(`a`) || Host(`b`)) are replaced by deploy.sh.
 # ---------------------------------------------------------------- PostgreSQL (own instance)
 apiVersion: v1
 kind: Service
@@ -133,7 +133,7 @@ metadata: {name: fyno-http, namespace: fyno}
 spec:
   entryPoints: [web]
   routes:
-    - match: Host(`FYNO_HOST`)
+    - match: FYNO_RULE
       kind: Rule
       middlewares: [{name: fyno-to-https}]
       services: [{name: fyno-api, port: 80}]
@@ -144,7 +144,7 @@ metadata: {name: fyno-https, namespace: fyno}
 spec:
   entryPoints: [websecure]
   routes:
-    - match: Host(`FYNO_HOST`)
+    - match: FYNO_RULE
       kind: Rule
       middlewares: [{name: fyno-headers}]
       services: [{name: fyno-api, port: 80}]

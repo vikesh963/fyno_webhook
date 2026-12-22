@@ -12,7 +12,9 @@ pipeline {
     buildDiscarder(logRotator(numToKeepStr: '20'))
   }
   environment {
-    FYNO_HOST = 'fyno.216-48-183-171.sslip.io'
+    // Host names, comma separated; the first is the main address. To add a domain: point its
+    // DNS A record at 216.48.183.171, put it first here, push, Build Now.
+    FYNO_HOSTS = 'fynowebhook.taplend.in,fyno.216-48-183-171.sslip.io'
     SKIP_BOOTSTRAP = '1'                    // namespace + secrets exist; Jenkins may not read secrets
   }
   stages {
@@ -29,7 +31,7 @@ pipeline {
     }
     stage('Deploy') {
       steps {
-        sh 'NO_BUILD=1 bash deploy/deploy.sh "$FYNO_HOST"'
+        sh 'NO_BUILD=1 bash deploy/deploy.sh "$FYNO_HOSTS"'
       }
       post {
         // maxUnavailable 0: a failed rollout leaves the old version serving; undo removes the new one.
@@ -39,8 +41,9 @@ pipeline {
     stage('Smoke test') {
       steps {
         sh '''
+          HOST=${FYNO_HOSTS%%,*}
           for i in 1 2 3 4 5 6; do
-            out=$(curl -s -m 10 "https://$FYNO_HOST/health" || true)
+            out=$(curl -s -m 10 "https://$HOST/health" || true)
             echo "$out" | grep -q '"db":true' && { echo "healthy: $out"; exit 0; }
             sleep 5
           done

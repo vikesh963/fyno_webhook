@@ -1,4 +1,4 @@
-# Fyno delivery-report webhook
+﻿# Fyno delivery-report webhook
 
 Receives Fyno delivery reports at `POST /api/FynoWebhook` (the payload shown in Fyno's
 "Configure Endpoint" screen), stores them in PostgreSQL, and shows performance and a
@@ -7,7 +7,7 @@ daily report at `/dashboard`.
 ## How it stays fast under a 1 lakh burst
 
 ```
-Fyno ──► nginx ──► N uvicorn workers ──► in-memory buffer ──► COPY batch ──► PostgreSQL
+Fyno â”€â”€â–º nginx â”€â”€â–º N uvicorn workers â”€â”€â–º in-memory buffer â”€â”€â–º COPY batch â”€â”€â–º PostgreSQL
                     (parse JSON, answer 200,                    every 500 ms or 5,000 rows
                      no DB call per request)
 ```
@@ -30,7 +30,7 @@ are updated in the same transaction as each batch, so the report stays instant a
 ## Deployment and CI/CD (shared k3s server)
 
 The live server runs in namespace `fyno` on the k3s server that also hosts taplend. Its address is
-https://fyno.216-48-183-171.sslip.io.
+https://fynowebhook.taplend.in (the older https://fyno.216-48-183-171.sslip.io also works).
 
 **Pipeline:** Jenkins job `fyno-webhook` (`Jenkinsfile`), started by hand with **Build Now**.
 It builds `main` in four stages:
@@ -84,7 +84,7 @@ python -m app.manage create-user ops --role viewer
 python -m app.manage create-client fyno                       # prints client_secret ONCE
 ```
 
-**Configure Fyno** (Update Configure Endpoint → **OAUTH** tab):
+**Configure Fyno** (Update Configure Endpoint â†’ **OAUTH** tab):
 - Token URL: `https://live.taplend.in/token`
 - Grant type: `client_credentials`
 - Client ID: `fyno`
@@ -152,7 +152,7 @@ They cover:
 - status updates for the same message
 - 400, 401 and 503 responses
 - list bodies
-- DB down → spool → replay
+- DB down â†’ spool â†’ replay
 - a bad row set aside while the rest of its batch is saved
 - the dashboard endpoints
 
