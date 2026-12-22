@@ -29,7 +29,15 @@ from .config import settings
 from .security import create_client, create_user, hash_secret
 
 
+_STDIN = False
+
+
 def _password(confirm: bool = True) -> str:
+    if _STDIN:  # for scripts: echo "$PW" | python -m app.manage create-user x --password-stdin
+        p = sys.stdin.readline().rstrip("\n")
+        if len(p) < 12:
+            raise SystemExit("Password must be at least 12 characters.")
+        return p
     while True:
         p = getpass.getpass("Password (min 12 characters): ")
         if len(p) < 12:
@@ -53,7 +61,10 @@ async def main(argv: list[str]) -> int:
         sub.add_parser(name).add_argument("client_id")
     sub.add_parser("list-clients")
     s = sub.add_parser("events"); s.add_argument("--limit", type=int, default=50)
+    ap.add_argument("--password-stdin", action="store_true", help="read the password from stdin")
     a = ap.parse_args(argv)
+    global _STDIN
+    _STDIN = a.password_stdin
 
     conn = await asyncpg.connect(settings.database_url)
     try:

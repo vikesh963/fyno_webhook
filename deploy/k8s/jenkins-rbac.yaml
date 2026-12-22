@@ -1,0 +1,29 @@
+# Lets the existing Jenkins service account (taplend:jenkins) deploy into namespace "fyno" only.
+# No secrets access, no delete, nothing cluster-wide. Apply once as cluster admin:
+#   kubectl apply -f deploy/k8s/jenkins-rbac.yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: fyno-deployer, namespace: fyno}
+rules:
+  - apiGroups: [""]
+    resources: [services, persistentvolumeclaims]
+    verbs: [get, list, watch, create, update, patch]
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list, watch]
+  - apiGroups: [apps]
+    resources: [deployments, statefulsets]
+    verbs: [get, list, watch, create, update, patch]
+  - apiGroups: [apps]
+    resources: [replicasets, controllerrevisions]
+    verbs: [get, list, watch]
+  - apiGroups: [traefik.io]
+    resources: [ingressroutes, middlewares]
+    verbs: [get, list, watch, create, update, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: fyno-deployer-jenkins, namespace: fyno}
+subjects:
+  - {kind: ServiceAccount, name: jenkins, namespace: taplend}
+roleRef: {kind: Role, name: fyno-deployer, apiGroup: rbac.authorization.k8s.io}

@@ -266,7 +266,20 @@ class BatchWriter:
     async def _heartbeat_loop(self) -> None:
         while True:
             await asyncio.sleep(settings.heartbeat_seconds)
+            await self.reconnect()
             await self._heartbeat()
+
+    async def reconnect(self) -> bool:
+        """Open the pool if it is not open yet (DB was down at startup or dropped). Without this,
+        login and /token would stay unavailable until the next batch write."""
+        if self._pool:
+            return True
+        try:
+            await self._ensure_pool()
+            return True
+        except Exception as e:
+            log.warning("database still not reachable (%s)", type(e).__name__)
+            return False
 
     async def _heartbeat(self) -> None:
         if not self._pool:

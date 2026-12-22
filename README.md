@@ -27,6 +27,34 @@ Fyno ──► nginx ──► N uvicorn workers ──► in-memory buffer ─�
 The dashboard reads only the small rollup tables (`fyno_minute_stats`, `fyno_worker_stats`). These
 are updated in the same transaction as each batch, so the report stays instant at any table size.
 
+## Deployment and CI/CD (shared k3s server)
+
+The live server runs in namespace `fyno` on the k3s server that also hosts taplend. Its address is
+https://fyno.216-48-183-171.sslip.io.
+
+**Pipeline:** Jenkins job `fyno-webhook` (`Jenkinsfile`), started by hand with **Build Now**.
+It builds `main` in four stages:
+1. **Test:** pytest against a temporary PostgreSQL container.
+2. **Build image.**
+3. **Deploy:** rolling update, no downtime.
+4. **Smoke test:** `/health` must report the DB is reachable.
+
+If the deploy or the smoke test fails, the job rolls back automatically.
+
+Other projects are not affected:
+- Jenkins runs one build at a time.
+- Test containers are capped at 1 CPU and removed after the build.
+- The fyno pods have CPU and memory limits.
+- Jenkins' account may only change the `fyno` namespace (`deploy/k8s/jenkins-rbac.yaml`) and
+  cannot read its secrets.
+
+Open Jenkins through an SSH tunnel: `ssh -L 18080:127.0.0.1:8080 root@216.48.183.171`, then go to
+http://localhost:18080.
+
+Manual deploy without Jenkins, as root in `/srv/fyno-webhook`:
+`bash deploy/deploy.sh fyno.216-48-183-171.sslip.io`. The first run also creates the namespace,
+the secrets and the Jenkins permissions.
+
 ## Security (OWIN-style)
 
 The app follows the ASP.NET OWIN security model:

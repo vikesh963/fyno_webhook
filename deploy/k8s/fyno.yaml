@@ -1,0 +1,152 @@
+# Fyno webhook on k3s. Everything lives in its own namespace "fyno" with CPU/memory limits,
+# so it cannot take resources from other projects on the node.
+# The namespace and its secrets (fyno-secrets) are created once by deploy/deploy.sh, never
+# stored in git. IMAGE_TAG and FYNO_HOST are replaced by deploy.sh.
+# ---------------------------------------------------------------- PostgreSQL (own instance)
+apiVersion: v1
+kind: Service
+metadata: {name: fyno-postgres, namespace: fyno}
+spec:
+  selector: {app: fyno-postgres}
+  ports: [{port: 5432, targetPort: 5432}]
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata: {name: fyno-postgres, namespace: fyno}
+spec:
+  serviceName: fyno-postgres
+  replicas: 1
+  selector: {matchLabels: {app: fyno-postgres}}
+  template:
+    metadata: {labels: {app: fyno-postgres}}
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:16-alpine
+          args: ["-c", "max_connections=60", "-c", "shared_buffers=256MB", "-c", "wal_compression=on"]
+          env:
+            - {name: POSTGRES_USER, value: fyno}
+            - {name: POSTGRES_DB, value: fyno}
+            - name: POSTGRES_PASSWORD
+              valueFrom: {secretKeyRef: {name: fyno-secrets, key: DB_PASSWORD}}
+            - {name: PGDATA, value: /var/lib/postgresql/data/pgdata}
+          ports: [{containerPort: 5432}]
+          resources:
+            requests: {cpu: 100m, memory: 256Mi}
+            limits: {cpu: "1", memory: 1Gi}
+          readinessProbe:
+            exec: {command: ["pg_isready", "-U", "fyno"]}
+            periodSeconds: 5
+          volumeMounts: [{name: data, mountPath: /var/lib/postgresql/data}]
+  volumeClaimTemplates:
+    - metadata: {name: data}
+      spec:
+        accessModes: [ReadWriteOnce]
+        storageClassName: local-path
+        resources: {requests: {storage: 20Gi}}
+---
+# ---------------------------------------------------------------- API
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: fyno-spool, namespace: fyno}
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: local-path
+  resources: {requests: {storage: 5Gi}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: fyno-api, namespace: fyno}
+spec:
+  selector: {app: fyno-api}
+  ports: [{port: 80, targetPort: 8000}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: fyno-api, namespace: fyno}
+spec:
+  replicas: 1
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: {maxSurge: 1, maxUnavailable: 0}   # no gap during deploys
+  selector: {matchLabels: {app: fyno-api}}
+  template:
+    metadata: {labels: {app: fyno-api}}
+    spec:
+      terminationGracePeriodSeconds: 40                # workers save their buffer on stop
+      securityContext: {fsGroup: 10001}
+      containers:
+        - name: api
+          image: fyno/webhook:IMAGE_TAG
+          imagePullPolicy: IfNotPresent
+          ports: [{containerPort: 8000}]
+          env:
+            - name: DB_PASSWORD
+              valueFrom: {secretKeyRef: {name: fyno-secrets, key: DB_PASSWORD}}
+            - {name: DATABASE_URL, value: "postgresql://fyno:$(DB_PASSWORD)@fyno-postgres:5432/fyno"}
+            - name: SECRET_KEY
+              valueFrom: {secretKeyRef: {name: fyno-secrets, key: SECRET_KEY}}
+            - {name: WEBHOOK_AUTH, value: oauth}
+            - {name: TEST_MODE, value: "0"}
+            - {name: COOKIE_SECURE, value: "1"}
+            - {name: WORKERS, value: "3"}
+            - {name: DB_POOL_MAX, value: "4"}
+            - {name: MAX_BUFFER, value: "300000"}
+            - {name: SPOOL_DIR, value: /app/spool}
+            - {name: FORWARDED_ALLOW_IPS, value: "*"}      # only Traefik can reach this pod
+          resources:
+            requests: {cpu: 250m, memory: 384Mi}
+            limits: {cpu: 1500m, memory: 1536Mi}
+          readinessProbe:
+            httpGet: {path: /health, port: 8000}
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: {path: /health, port: 8000}
+            periodSeconds: 20
+            failureThreshold: 3
+          volumeMounts: [{name: spool, mountPath: /app/spool}]
+      volumes:
+        - name: spool
+          persistentVolumeClaim: {claimName: fyno-spool}
+---
+# ---------------------------------------------------------------- routes (existing Traefik)
+# Both routes match only our own host name, so other projects' routes are untouched.
+# (Another project's port-80 catch-all redirects to ITS host; ours is more specific and wins
+#  for our host only. Let's Encrypt HTTP challenges are answered by Traefik before any route.)
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata: {name: fyno-headers, namespace: fyno}
+spec:
+  headers:
+    stsSeconds: 31536000
+    stsIncludeSubdomains: false
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata: {name: fyno-to-https, namespace: fyno}
+spec:
+  redirectScheme: {scheme: https, permanent: true}
+---
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata: {name: fyno-http, namespace: fyno}
+spec:
+  entryPoints: [web]
+  routes:
+    - match: Host(`FYNO_HOST`)
+      kind: Rule
+      middlewares: [{name: fyno-to-https}]
+      services: [{name: fyno-api, port: 80}]
+---
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata: {name: fyno-https, namespace: fyno}
+spec:
+  entryPoints: [websecure]
+  routes:
+    - match: Host(`FYNO_HOST`)
+      kind: Rule
+      middlewares: [{name: fyno-headers}]
+      services: [{name: fyno-api, port: 80}]
+  tls:
+    certResolver: le

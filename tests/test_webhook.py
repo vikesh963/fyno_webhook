@@ -135,6 +135,17 @@ async def test_bad_row_is_set_aside_and_the_rest_saved(client, writer):
     assert list((Path(settings.spool_dir) / "rejected").glob("*.jsonl"))
 
 
+async def test_pool_reconnects_when_db_was_down_at_startup(writer):
+    pool, writer._pool = writer._pool, None  # as if the DB was unreachable when the app started
+    try:
+        assert await writer.reconnect()
+        assert writer.pool is not None and await writer.pool.fetchval("SELECT 1") == 1
+    finally:
+        new, writer._pool = writer._pool, pool
+        if new is not pool:
+            await new.close()
+
+
 async def test_dashboard_endpoints(admin, writer):
     await asyncio.sleep(1.2)  # one heartbeat
     live = (await admin.get("/api/stats/live")).json()
