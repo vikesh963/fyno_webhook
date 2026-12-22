@@ -107,6 +107,22 @@ CREATE TABLE IF NOT EXISTS api_client (
     created_at    timestamptz NOT NULL DEFAULT now()
 );
 
+-- API tokens created by an admin on the "API tokens" page. The token itself is a signed JWT
+-- (typ=apikey, tid=id) shown once and never stored; this table only tracks it so it can be
+-- listed, revoked (checked by every worker within 30 s) and expired.
+CREATE TABLE IF NOT EXISTS api_token (
+    id           bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    name         text        NOT NULL,
+    scopes       text[]      NOT NULL,          -- webhook, read
+    hint         text        NOT NULL,          -- last characters, to recognise a token
+    created_by   text        NOT NULL,
+    created_at   timestamptz NOT NULL DEFAULT now(),
+    expires_at   timestamptz NOT NULL,
+    revoked_at   timestamptz,
+    revoked_by   text,
+    last_used_at timestamptz
+);
+
 -- Login and token audit trail (no passwords or tokens are ever written here).
 CREATE TABLE IF NOT EXISTS auth_event (
     id         bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,

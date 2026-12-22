@@ -11,6 +11,7 @@ GET  /test, /api/test/...  test console, only when TEST_MODE=1      (admin)
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -38,7 +39,16 @@ async def lifespan(_: FastAPI):
         await security.bootstrap()
     except Exception as e:
         logging.getLogger("fyno").error("account bootstrap failed (%s)", type(e).__name__)
+
+    async def token_usage_loop():  # API token "last used" in one UPDATE every 10 s
+        while True:
+            await asyncio.sleep(10)
+            await security.flush_token_usage()
+
+    usage = asyncio.create_task(token_usage_loop())
     yield
+    usage.cancel()
+    await security.flush_token_usage()
     await writer.stop()
 
 
@@ -126,6 +136,11 @@ async def root() -> RedirectResponse:
 @app.get("/dashboard", include_in_schema=False, dependencies=[Depends(require("viewer", page=True))])
 async def dashboard() -> FileResponse:
     return _page("dashboard.html")
+
+
+@app.get("/tokens", include_in_schema=False, dependencies=[Depends(require("admin", page=True))])
+async def tokens_page() -> FileResponse:
+    return _page("tokens.html")
 
 
 if settings.test_mode:

@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>API tokens – Fyno delivery reports</title>
+<style>
+.viz-root {
+  color-scheme: light;
+  --page: #f9f9f9; --surface: #ffffff; --ink: #191919; --ink-2: #666666;
+  --grid: #e7e7e7; --border: rgba(11,11,11,0.12); --wash: rgba(37,125,224,0.08);
+  --s1: #257de0; --good: #0aac23; --good-text: #006c10; --warning: #fbb315; --critical: #dc3c3d; --code: #f3f3f3;
+}
+@media (prefers-color-scheme: dark) {
+  .viz-root { color-scheme: dark; --page: #0b0b0b; --surface: #191919; --ink: #efefef; --ink-2: #9c9c9c;
+    --grid: #303030; --border: rgba(255,255,255,0.12); --wash: rgba(51,140,237,0.14); --s1: #338ced;
+    --good-text: #53c556; --code: #222222; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+.viz-root { background: var(--page); color: var(--ink); min-height: 100vh;
+  font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; padding: 24px; }
+.wrap { max-width: 1100px; margin: 0 auto; }
+header { display: flex; align-items: baseline; gap: 16px; flex-wrap: wrap; margin-bottom: 20px; }
+h1 { font-size: 20px; font-weight: 600; margin: 0; }
+h2 { font-size: 15px; font-weight: 600; margin: 0 0 4px; }
+a { color: var(--s1); }
+.sub { color: var(--ink-2); font-size: 12px; }
+.userbar { margin-left: auto; font-size: 13px; color: var(--ink-2); }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 18px; margin-bottom: 16px; }
+.form { display: flex; gap: 16px; flex-wrap: wrap; align-items: flex-end; margin-top: 14px; }
+label.f { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--ink-2); }
+input[type=text], select { font: inherit; font-size: 13px; color: var(--ink); background: var(--surface);
+  border: 1px solid var(--border); border-radius: 6px; padding: 7px 10px; min-width: 220px; }
+fieldset { border: 0; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 4px; }
+fieldset legend { font-size: 12px; color: var(--ink-2); margin-bottom: 4px; padding: 0; }
+.chk { display: flex; gap: 6px; align-items: center; font-size: 13px; color: var(--ink); }
+button { font: inherit; font-size: 13px; border-radius: 6px; padding: 7px 14px; cursor: pointer;
+  border: 1px solid var(--border); background: var(--surface); color: var(--ink); }
+button:hover { background: var(--wash); }
+button.primary { background: var(--s1); border-color: var(--s1); color: #fff; font-weight: 600; }
+button.danger { color: var(--critical); }
+button:disabled { opacity: .5; cursor: default; }
+.err { color: var(--critical); font-size: 13px; margin-top: 10px; min-height: 18px; }
+.new { display: none; border: 1px solid var(--good); background: color-mix(in srgb, var(--good) 8%, transparent); }
+.new.show { display: block; }
+.tokbox { display: flex; gap: 8px; margin: 10px 0; }
+.tokbox code { flex: 1; overflow-x: auto; white-space: nowrap; padding: 9px 10px; }
+code, pre { font: 12px/1.5 ui-monospace, Consolas, monospace; background: var(--code); border-radius: 6px; }
+code { padding: 1px 5px; }
+pre { padding: 10px; white-space: pre-wrap; word-break: break-all; margin: 6px 0 12px; }
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--grid); white-space: nowrap; }
+th { color: var(--ink-2); font-weight: 500; font-size: 12px; }
+.badge { display: inline-flex; gap: 5px; align-items: center; font-size: 12px; font-weight: 600; padding: 1px 8px; border-radius: 10px; border: 1px solid; }
+.b-active { color: var(--good-text); border-color: var(--good); } .b-active::before { content: "\2713"; }
+.b-revoked, .b-expired { color: var(--ink-2); border-color: var(--border); } .b-revoked::before, .b-expired::before { content: "\2013"; }
+.scope { font-size: 12px; background: var(--wash); border-radius: 4px; padding: 1px 6px; margin-right: 4px; }
+.scroll { overflow-x: auto; }
+.warn::before { content: "\26A0  "; }
+</style>
+</head>
+<body>
+<div class="viz-root">
+<div class="wrap">
+
+<header>
+  <h1>API tokens</h1>
+  <a href="/dashboard">← Dashboard</a>
+  <span class="userbar" id="userbar"></span>
+</header>
+
+<div class="card">
+  <h2>Create a token</h2>
+  <div class="sub">Send it as <code>Authorization: Bearer &lt;token&gt;</code>. <b>webhook</b> lets the holder post delivery reports to
+    <code>/api/FynoWebhook</code> (e.g. Fyno's HEADERS tab). <b>read</b> lets the holder read the dashboard data (<code>/api/stats/…</code>).
+    Tokens can never open admin pages.</div>
+  <form class="form" id="f" autocomplete="off">
+    <label class="f">Name<input type="text" id="name" maxlength="60" placeholder="e.g. Fyno production" required></label>
+    <fieldset><legend>Allowed to</legend>
+      <label class="chk"><input type="checkbox" value="webhook" checked> webhook – send delivery reports</label>
+      <label class="chk"><input type="checkbox" value="read"> read – dashboard data</label>
+    </fieldset>
+    <label class="f">Expires<select id="exp">
+      <option value="30">in 30 days</option><option value="90">in 90 days</option>
+      <option value="365" selected>in 1 year</option><option value="0">never</option></select></label>
+    <button class="primary" id="create" type="submit">Create token</button>
+  </form>
+  <div class="err" id="err" role="alert"></div>
+</div>
+
+<div class="card new" id="new">
+  <h2>Copy your new token now</h2>
+  <div class="sub warn">It is shown only once. Store it somewhere safe; if it is lost, revoke it and create a new one.</div>
+  <div class="tokbox"><code id="tok"></code><button id="copy" type="button">Copy</button></div>
+  <div id="howto"></div>
+  <button type="button" id="done">Done, hide it</button>
+</div>
+
+<div class="card">
+  <h2>Tokens</h2>
+  <div class="sub">A revoked token stops working within 30 seconds on every worker.</div>
+  <div class="scroll" style="margin-top:10px"><table id="list"></table></div>
+</div>
+
+</div>
+</div>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const when = (iso) => iso ? new Date(iso).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short", hour12: false }) : "–";
+async function api(url, opts = {}) {
+  const r = await fetch(url, { cache: "no-store", ...opts, headers: { "X-Requested-With": "fetch", "Content-Type": "application/json", ...(opts.headers || {}) } });
+  if (r.status === 401) { location.replace("/login?next=/tokens"); throw new Error("signed out"); }
+  const body = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(typeof body.detail === "string" ? body.detail : (body.detail?.[0]?.msg || `error ${r.status}`));
+  return body;
+}
+
+async function load() {
+  const rows = await api("/api/tokens");
+  $("list").innerHTML = `<thead><tr><th>Name</th><th>Allowed to</th><th>Token</th><th>Created</th><th>Expires</th><th>Last used</th><th>Status</th><th></th></tr></thead><tbody>` +
+    (rows.length ? rows.map((t) => `<tr>
+      <td><b>${esc(t.name)}</b><div class="sub">by ${esc(t.created_by)}</div></td>
+      <td>${t.scopes.map((s) => `<span class="scope">${esc(s)}</span>`).join("")}</td>
+      <td><code>${esc(t.hint)}</code></td>
+      <td>${when(t.created_at)}</td>
+      <td>${t.never_expires ? "never" : when(t.expires_at)}</td>
+      <td>${when(t.last_used_at)}</td>
+      <td><span class="badge b-${t.status}">${t.status}</span>${t.revoked_by ? `<div class="sub">by ${esc(t.revoked_by)}</div>` : ""}</td>
+      <td>${t.status === "active" ? `<button class="danger" data-revoke="${t.id}" data-name="${esc(t.name)}">Revoke</button>` : ""}</td>
+    </tr>`).join("") : `<tr><td colspan="8" class="sub">No tokens yet.</td></tr>`) + "</tbody>";
+  document.querySelectorAll("[data-revoke]").forEach((b) => b.addEventListener("click", async () => {
+    if (!confirm(`Revoke "${b.dataset.name}"? Anything using it stops working within 30 seconds.`)) return;
+    b.disabled = true;
+    try { await api(`/api/tokens/${b.dataset.revoke}/revoke`, { method: "POST" }); } catch (e) { alert(e.message); }
+    load();
+  }));
+}
+
+function howto(token, scopes) {
+  const base = location.origin;
+  let h = "";
+  if (scopes.includes("webhook")) h += `<b>Send a delivery report</b> (Fyno → HEADERS tab: <code>Authorization</code> = <code>Bearer &lt;token&gt;</code>)
+<pre>curl -X POST ${esc(base)}/api/FynoWebhook -H "Content-Type: application/json" -H "Authorization: Bearer ${esc(token)}" -d '{"msg_id":"test-1","status":"DELIVERED"}'</pre>`;
+  if (scopes.includes("read")) h += `<b>Read the daily report</b>
+<pre>curl ${esc(base)}/api/stats/daily?days=7 -H "Authorization: Bearer ${esc(token)}"</pre>`;
+  return h;
+}
+
+$("f").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  $("err").textContent = "";
+  const scopes = [...document.querySelectorAll("fieldset input:checked")].map((c) => c.value);
+  if (!$("name").value.trim()) { $("err").textContent = "Give the token a name."; return; }
+  if (!scopes.length) { $("err").textContent = "Choose at least one permission."; return; }
+  $("create").disabled = true;
+  try {
+    const t = await api("/api/tokens", { method: "POST", body: JSON.stringify({ name: $("name").value.trim(), scopes, expires_days: +$("exp").value }) });
+    $("tok").textContent = t.token;
+    $("howto").innerHTML = howto(t.token, t.scopes);
+    $("new").classList.add("show");
+    $("f").reset();
+    $("new").scrollIntoView({ behavior: "smooth" });
+    load();
+  } catch (e) { $("err").textContent = e.message; }
+  $("create").disabled = false;
+});
+$("copy").addEventListener("click", async () => {
+  await navigator.clipboard.writeText($("tok").textContent);
+  $("copy").textContent = "Copied"; setTimeout(() => ($("copy").textContent = "Copy"), 1500);
+});
+$("done").addEventListener("click", () => { $("tok").textContent = ""; $("howto").innerHTML = ""; $("new").classList.remove("show"); });
+
+api("/auth/me").then((me) => {
+  $("userbar").innerHTML = `${esc(me.username)} (${esc(me.role)}) · <a href="#" id="so">Sign out</a>`;
+  $("so").addEventListener("click", async (e) => { e.preventDefault();
+    await fetch("/auth/logout", { method: "POST", headers: { "X-Requested-With": "fetch" } }); location.replace("/login"); });
+}).catch(() => {});
+load().catch((e) => { $("list").innerHTML = `<tr><td class="sub">${esc(e.message)}</td></tr>`; });
+</script>
+</body>
+</html>

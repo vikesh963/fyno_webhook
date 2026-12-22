@@ -170,6 +170,7 @@ async function signOut() {
 }
 getJSON("/auth/me").then((me) => {
   $("userbar").innerHTML = `<span>${esc(me.username)} (${esc(me.role)})</span>` +
+    (me.role === "admin" ? `<a href="/tokens">API tokens</a>` : "") +
     (me.role === "admin" && me.test_mode ? `<a href="/test">Test console</a>` : "") +
     `<button class="link" id="signout">Sign out</button>`;
   $("signout").addEventListener("click", signOut);

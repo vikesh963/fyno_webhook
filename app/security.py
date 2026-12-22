@@ -32,6 +32,7 @@ import jwt
 import orjson
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import RedirectResponse, Response
+from pydantic import BaseModel, Field
 
 from .config import settings
 
@@ -131,9 +132,57 @@ async def audit(event: str, principal: str | None, request: Request | None, deta
 
 
 # ---------------------------------------------------------------------------
+# API tokens (created on the API tokens page)
+# ---------------------------------------------------------------------------
+SCOPES = ("webhook", "read")
+_apikey_cache: dict[int, tuple[float, bool]] = {}    # token id -> (checked_at, usable)
+_apikey_used: set[int] = set()                       # ids used since the last flush
+APIKEY_RECHECK_SECONDS = 30                          # a revoke reaches every worker within this
+
+
+def _apikey_claims(token: str) -> dict | None:
+    claims = decode(token, "apikey")
+    if not claims or not isinstance(claims.get("tid"), int) or not isinstance(claims.get("scp"), list):
+        return None
+    return claims
+
+
+async def _apikey_usable(tid: int) -> bool:
+    """Not revoked. Looked up at most every 30 s per worker; if the DB is down the
+    signature alone is trusted (webhook keeps working), like OAuth clients."""
+    now = time.monotonic()
+    hit = _apikey_cache.get(tid)
+    if hit and now - hit[0] < APIKEY_RECHECK_SECONDS:
+        ok = hit[1]
+    else:
+        try:
+            ok = bool(await _db().fetchval(
+                "SELECT revoked_at IS NULL AND expires_at > now() FROM api_token WHERE id = $1", tid))
+        except Exception:
+            return True if hit is None else hit[1]
+        _apikey_cache[tid] = (now, ok)
+    if ok:
+        _apikey_used.add(tid)
+    return ok
+
+
+async def flush_token_usage() -> None:
+    """Record last_used_at in one statement (called every few seconds, not per request)."""
+    if not _apikey_used or _get_pool() is None:
+        return
+    ids = list(_apikey_used)
+    _apikey_used.clear()
+    try:
+        await _db().execute("UPDATE api_token SET last_used_at = now() WHERE id = ANY($1::bigint[])", ids)
+    except Exception:
+        _apikey_used.update(ids)
+
+
+# ---------------------------------------------------------------------------
 # Webhook check (hot path)
 # ---------------------------------------------------------------------------
-_token_cache: dict[str, tuple[float, str]] = {}      # token -> (exp, client_id)
+# token -> (exp, kind, key): kind "client" (OAuth, key=client_id) or "apikey" (key=token id)
+_token_cache: dict[str, tuple[float, str, object]] = {}
 _client_cache: dict[str, tuple[float, bool]] = {}    # client_id -> (checked_at, active)
 
 
@@ -168,15 +217,22 @@ async def webhook_allowed(request: Request) -> bool:
     hit = _token_cache.get(token)
     if hit is None:
         claims = decode(token, "client")
-        if not claims:
-            return False
+        if claims:
+            hit = (claims["exp"], "client", claims["sub"])
+        else:
+            claims = _apikey_claims(token)
+            if not claims or "webhook" not in claims["scp"]:
+                return False
+            hit = (claims["exp"], "apikey", claims["tid"])
         if len(_token_cache) > 50_000:
             _token_cache.clear()
-        hit = _token_cache[token] = (claims["exp"], claims["sub"])
+        _token_cache[token] = hit
     if hit[0] < now:
         _token_cache.pop(token, None)
         return False
-    return await _client_active(hit[1])
+    if hit[1] == "apikey":
+        return await _apikey_usable(hit[2])
+    return await _client_active(hit[2])
 
 
 # ---------------------------------------------------------------------------
@@ -193,13 +249,20 @@ class LoginRequired(Exception):
 
 
 async def _session_user(request: Request) -> User | None:
-    # Cookie session (browser) or bearer user token (scripts, from the password grant)
+    # Cookie session (browser), bearer user token (password grant), or an API token with the
+    # "read" scope (acts as a viewer: dashboard data only, never admin pages)
     token, typ = request.cookies.get(COOKIE), "session"
     if not token:
         token, typ = _bearer(request), "user"
     if not token:
         return None
     claims = decode(token, typ)
+    if not claims and typ == "user":
+        api = _apikey_claims(token)
+        if api and "read" in api["scp"] and await _apikey_usable(api["tid"]):
+            request.state.via_cookie = False
+            return User(f"token:{api['sub']}", "viewer")
+        return None
     if not claims:
         return None
     row = await _db().fetchrow(
@@ -323,8 +386,64 @@ async def _check_login(request: Request, username: str, password: str) -> tuple[
     return row["role"], row["session_version"]
 
 
+class TokenIn(BaseModel):
+    name: str = Field(min_length=1, max_length=60, pattern=r"^[A-Za-z0-9 _.\-]+$")
+    scopes: list[str] = Field(min_length=1)
+    expires_days: int = Field(365, ge=0, le=3650)   # 0 = no expiry (stored as 10 years)
+
+
+def _token_row(r) -> dict:
+    now = datetime.now(timezone.utc)
+    status = "revoked" if r["revoked_at"] else "expired" if r["expires_at"] <= now else "active"
+    return {"id": r["id"], "name": r["name"], "scopes": list(r["scopes"]), "hint": r["hint"],
+            "created_by": r["created_by"], "created_at": r["created_at"].isoformat(),
+            "expires_at": r["expires_at"].isoformat(), "never_expires": r["expires_at"] > now + timedelta(days=3000),
+            "last_used_at": r["last_used_at"].isoformat() if r["last_used_at"] else None,
+            "revoked_at": r["revoked_at"].isoformat() if r["revoked_at"] else None,
+            "revoked_by": r["revoked_by"], "status": status}
+
+
 def build_router() -> APIRouter:
     r = APIRouter()
+
+    # ---- API tokens (admin) ------------------------------------------------
+    @r.get("/api/tokens")
+    async def list_tokens(user: User = Depends(require("admin"))):
+        rows = await _db().fetch("SELECT * FROM api_token ORDER BY revoked_at IS NOT NULL, id DESC")
+        return [_token_row(x) for x in rows]
+
+    @r.post("/api/tokens")
+    async def create_token(body: TokenIn, request: Request, user: User = Depends(require("admin"))):
+        scopes = sorted(set(body.scopes))
+        if not set(scopes) <= set(SCOPES):
+            raise HTTPException(400, f"scopes must be from {list(SCOPES)}")
+        ttl = timedelta(days=body.expires_days or 3650)
+        async with _db().acquire() as c, c.transaction():
+            row = await c.fetchrow(
+                "INSERT INTO api_token (name, scopes, hint, created_by, expires_at) "
+                "VALUES ($1, $2, '', $3, now() + $4::interval) RETURNING id, expires_at",
+                body.name.strip(), scopes, user.username, ttl)
+            # exp matches the row exactly (both from the database clock)
+            claims = {"sub": body.name.strip(), "typ": "apikey", "tid": row["id"], "scp": scopes,
+                      "iat": datetime.now(timezone.utc), "exp": row["expires_at"],
+                      "jti": secrets.token_hex(8)}
+            tok = jwt.encode(claims, settings.secret_key, algorithm=ALG)
+            await c.execute("UPDATE api_token SET hint = $2 WHERE id = $1", row["id"], "…" + tok[-6:])
+            full = await c.fetchrow("SELECT * FROM api_token WHERE id = $1", row["id"])
+        await audit("apikey_created", user.username, request, f"id={row['id']} scopes={','.join(scopes)}")
+        return Response(orjson.dumps({"token": tok, **_token_row(full)}), media_type="application/json",
+                        headers={"Cache-Control": "no-store"})
+
+    @r.post("/api/tokens/{token_id}/revoke")
+    async def revoke_token(token_id: int, request: Request, user: User = Depends(require("admin"))):
+        n = await _db().execute(
+            "UPDATE api_token SET revoked_at = now(), revoked_by = $2 WHERE id = $1 AND revoked_at IS NULL",
+            token_id, user.username)
+        if not n.endswith("1"):
+            raise HTTPException(404, "no active token with that id")
+        _apikey_cache.pop(token_id, None)  # this worker at once; the others within 30 s
+        await audit("apikey_revoked", user.username, request, f"id={token_id}")
+        return {"status": "revoked", "id": token_id}
 
     @r.post("/token")
     async def token(request: Request):

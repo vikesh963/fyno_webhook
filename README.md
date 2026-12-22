@@ -98,6 +98,27 @@ the **HEADERS** tab.
 - Sign out of every browser: `POST /auth/logout?everywhere=true` (also done on password change).
 - Use HTTPS in production. Session cookies are `Secure` by default (`COOKIE_SECURE=1`).
 
+### API tokens (from the dashboard)
+
+An admin opens **API tokens** in the dashboard bar (`/tokens`), names a token, picks what it may do
+and when it expires (30 / 90 / 365 days or never). The token is shown **once**; only its last 6
+characters are kept for display. Use it as `Authorization: Bearer <token>`:
+
+| Scope | Allows |
+|---|---|
+| `webhook` | `POST /api/FynoWebhook` (put it in Fyno's HEADERS tab instead of using OAuth) |
+| `read` | `GET /api/stats/...` as a viewer; never admin pages |
+
+Tokens are signed, so the webhook checks them without a database call per request. **Revoke** stops
+a token on every worker within 30 seconds. "Last used" is written once every 10 seconds, not per
+request. Creating and revoking are recorded in `auth_event`.
+
+```bash
+curl -X POST https://fynowebhook.taplend.in/api/FynoWebhook -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" -d '{"msg_id":"test-1","status":"DELIVERED"}'
+curl "https://fynowebhook.taplend.in/api/stats/daily?days=7" -H "Authorization: Bearer <token>"
+```
+
 ## Testing environment
 
 Needs Docker Desktop. One command starts PostgreSQL and the API. The API runs as it would in

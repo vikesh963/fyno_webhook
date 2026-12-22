@@ -65,7 +65,7 @@ async def app_ctx():
     assert writer.pool is not None, "writer could not connect"
     await writer.pool.execute(
         "TRUNCATE fyno_delivery_report, fyno_minute_stats, fyno_worker_stats, fyno_test_run, "
-        "app_user, api_client, auth_event RESTART IDENTITY")
+        "app_user, api_client, api_token, auth_event RESTART IDENTITY")
     await security.bootstrap()
     async with writer.pool.acquire() as c:
         await security.create_user(c, VIEWER[0], VIEWER[1], "viewer")
