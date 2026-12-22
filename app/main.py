@@ -7,6 +7,7 @@ GET  /login                sign-in page; POST /auth/login, POST /auth/logout, GE
 GET  /health               liveness, buffer depth of this worker (no login)
 GET  /dashboard            performance + daily report UI            (viewer or admin)
 GET  /api/stats/...        dashboard data                           (viewer or admin)
+GET  /api/export/callbacks.csv?from=&to=[&status=&channel=]  raw callbacks by date (viewer or admin)
 GET  /test, /api/test/...  test console, only when TEST_MODE=1      (admin)
 """
 
@@ -21,7 +22,7 @@ from pathlib import Path
 
 import orjson
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
-from fastapi.responses import FileResponse, RedirectResponse, Response
+from fastapi.responses import FileResponse, RedirectResponse, Response, StreamingResponse
 
 from . import security, stats
 from .config import settings
@@ -210,6 +211,26 @@ async def stats_daily_csv(days: int = Query(30, ge=1, le=366)) -> Response:
         stats.daily_csv(report), media_type="text/csv",
         headers={"Content-Disposition": f'attachment; filename="fyno_daily_{days}d.csv"'},
     )
+
+
+@app.get("/api/export/callbacks.csv", dependencies=_viewer)
+async def export_callbacks(
+    date_from: str = Query(..., alias="from"), date_to: str = Query(..., alias="to"),
+    status: str | None = Query(None, max_length=50), channel: str | None = Query(None, max_length=50),
+) -> StreamingResponse:
+    try:
+        d1, d2 = stats.parse_day(date_from), stats.parse_day(date_to)
+    except ValueError:
+        raise HTTPException(400, "from and to must be YYYY-MM-DD")
+    if d2 < d1:
+        raise HTTPException(400, "'to' is before 'from'")
+    if (d2 - d1).days + 1 > stats.EXPORT_MAX_DAYS:
+        raise HTTPException(400, f"at most {stats.EXPORT_MAX_DAYS} days per download")
+    name = f"fyno_callbacks_{d1}" + ("" if d1 == d2 else f"_to_{d2}") + ".csv"
+    return StreamingResponse(
+        stats.export_callbacks(_pool(), d1, d2, status or None, channel or None),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{name}"', "Cache-Control": "no-store"})
 
 
 @app.get("/api/stats/day", dependencies=_viewer)

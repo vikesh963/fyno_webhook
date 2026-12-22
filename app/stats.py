@@ -123,6 +123,57 @@ def daily_csv(report: dict) -> str:
     return buf.getvalue()
 
 
+# ---------------------------------------------------------------------------
+# Raw callback export (CSV), streamed: rows go from a server-side cursor to the browser in
+# chunks, so a range with millions of callbacks never sits in memory.
+# ---------------------------------------------------------------------------
+EXPORT_MAX_DAYS = 92
+EXPORT_COLUMNS = [  # (CSV header = Fyno field name, column)
+    ("received_at", "received_at"), ("msg_id", "msg_id"), ("status", "status"),
+    ("custom_id", "custom_id"), ("recipient", "recipient"), ("providername", "provider_name"),
+    ("message", "message"), ("requesttime", "request_time"), ("deliverytime", "delivery_time"),
+    ("account_name", "account_name"), ("reference_msg_id", "reference_msg_id"),
+    ("order_id", "order_id"), ("category", "category"), ("channel", "channel"),
+]
+
+
+def _cell(v) -> str:
+    if v is None:
+        return ""
+    s = str(v)
+    # stop spreadsheet formula injection; keep phone numbers like +9199... as they are
+    if s[:1] in ("=", "@", "\t", "\r") or (s[:1] in ("+", "-") and not s[1:2].isdigit()):
+        return "'" + s
+    return s
+
+
+async def export_callbacks(pool: asyncpg.Pool, day_from: date, day_to: date,
+                           status: str | None, channel: str | None):
+    """Yields CSV bytes. Dates are calendar days in the report timezone, both inclusive."""
+    sql = (
+        "SELECT to_char(received_at AT TIME ZONE $1, 'YYYY-MM-DD HH24:MI:SS') AS received_at, "
+        + ", ".join(c for _, c in EXPORT_COLUMNS[1:])
+        + " FROM fyno_delivery_report "
+        "WHERE received_at >= ($2::date)::timestamp AT TIME ZONE $1 "
+        "  AND received_at <  ($3::date + 1)::timestamp AT TIME ZONE $1 "
+        "  AND ($4::text IS NULL OR status = $4) AND ($5::text IS NULL OR channel = $5) "
+        "ORDER BY received_at, id")
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    buf.write("\ufeff")  # so Excel opens it as UTF-8
+    w.writerow([h for h, _ in EXPORT_COLUMNS])
+    async with pool.acquire() as c, c.transaction(readonly=True):
+        n = 0
+        async for r in c.cursor(sql, TZ, day_from, day_to, status, channel, prefetch=5000):
+            w.writerow([_cell(v) for v in r.values()])
+            n += 1
+            if n % 5000 == 0:
+                yield buf.getvalue().encode()
+                buf.seek(0)
+                buf.truncate()
+    yield buf.getvalue().encode()
+
+
 def parse_day(value: str | None) -> date:
     if not value:
         return datetime.now(ZoneInfo(TZ)).date()

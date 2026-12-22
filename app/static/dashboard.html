@@ -137,6 +137,21 @@ tbody tr.click:hover, tbody tr.sel { background: var(--wash); }
   </div>
 </div>
 
+<!-- Download raw callbacks -->
+<div class="card">
+  <div class="card-head">
+    <div><h2>Download callbacks</h2><div class="sub" id="dl-sub">Every callback received in the date range, one row each (CSV, opens in Excel). Up to 92 days per file.</div></div>
+  </div>
+  <form class="controls" id="dl" autocomplete="off">
+    <label class="sub" for="dl-from">From</label><input type="date" id="dl-from" required>
+    <label class="sub" for="dl-to">To</label><input type="date" id="dl-to" required>
+    <select id="dl-status" aria-label="Status"><option value="">All statuses</option></select>
+    <select id="dl-channel" aria-label="Channel"><option value="">All channels</option></select>
+    <button type="submit">Download CSV</button>
+    <span class="sub" id="dl-err" role="alert" style="color:var(--critical)"></span>
+  </form>
+</div>
+
 <!-- Workers -->
 <div class="card">
   <div class="card-head"><div><h2>Worker processes</h2><div class="sub">Counters since each process started; refreshed every 5 s</div></div></div>
@@ -417,9 +432,38 @@ function renderDaily(d) {
 async function loadDaily() {
   const days = $("days").value;
   $("csv").href = "api/stats/daily.csv?days=" + days;
-  try { dailyData = await getJSON("api/stats/daily?days=" + days); renderDaily(dailyData); }
+  try { dailyData = await getJSON("api/stats/daily?days=" + days); renderDaily(dailyData); fillDlStatuses(dailyData.statuses); }
   catch (e) { $("c-daily").innerHTML = `<div class="empty">Cannot load: ${esc(e.message)}</div>`; }
 }
+
+/* ---------- download raw callbacks ---------- */
+function fillOptions(sel, values) {
+  const keep = sel.value;
+  sel.innerHTML = sel.options[0].outerHTML + values.filter((v) => v).map((v) => `<option value="${esc(v)}">${esc(v)}</option>`).join("");
+  sel.value = values.includes(keep) ? keep : "";
+}
+function fillDlStatuses(statuses) { fillOptions($("dl-status"), statuses); }
+function fillDlChannels(rows) {
+  const have = [...$("dl-channel").options].slice(1).map((o) => o.value);
+  fillOptions($("dl-channel"), [...new Set([...have, ...rows.map((r) => r.key)])]);
+}
+(function initDownload() {
+  const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+  $("dl-from").value = $("dl-to").value = today;
+  $("dl-from").max = $("dl-to").max = today;
+  $("dl").addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    const from = $("dl-from").value, to = $("dl-to").value;
+    $("dl-err").textContent = "";
+    if (!from || !to) { $("dl-err").textContent = "Choose both dates."; return; }
+    if (to < from) { $("dl-err").textContent = "'To' is before 'From'."; return; }
+    if ((new Date(to) - new Date(from)) / 864e5 + 1 > 92) { $("dl-err").textContent = "At most 92 days per file."; return; }
+    const q = new URLSearchParams({ from, to });
+    if ($("dl-status").value) q.set("status", $("dl-status").value);
+    if ($("dl-channel").value) q.set("channel", $("dl-channel").value);
+    location.href = "api/export/callbacks.csv?" + q;  // streamed download, browser shows progress
+  });
+})();
 
 /* ---------- day detail ---------- */
 let dayData = null;
@@ -440,6 +484,7 @@ function renderDay(d) {
     extraRows: (h) => hours[h] ? [[null, "Avg save delay", fmtMs(hours[h].lag_avg)], [null, "Max save delay", fmtMs(hours[h].lag_max)]] : [],
   });
   breakdown($("t-status"), d.by_status); breakdown($("t-channel"), d.by_channel); breakdown($("t-provider"), d.by_provider);
+  fillDlChannels(d.by_channel);
 }
 async function loadDay(day) {
   selectedDay = day || $("day").value || null;
