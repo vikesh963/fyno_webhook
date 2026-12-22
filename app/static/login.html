@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sign in – Fyno delivery reports</title>
+<style>
+.viz-root {
+  color-scheme: light;
+  --page: #f9f9f9; --surface: #ffffff; --ink: #191919; --ink-2: #666666;
+  --border: rgba(11,11,11,0.14); --s1: #257de0; --critical: #dc3c3d;
+}
+@media (prefers-color-scheme: dark) {
+  .viz-root { color-scheme: dark; --page: #0b0b0b; --surface: #191919; --ink: #efefef; --ink-2: #9c9c9c;
+    --border: rgba(255,255,255,0.14); --s1: #338ced; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+.viz-root { background: var(--page); color: var(--ink); min-height: 100vh; display: grid; place-items: center;
+  font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; padding: 24px; }
+form { width: 100%; max-width: 360px; background: var(--surface); border: 1px solid var(--border);
+  border-radius: 12px; padding: 28px; }
+h1 { font-size: 20px; font-weight: 600; margin: 0 0 4px; }
+.sub { color: var(--ink-2); font-size: 13px; margin-bottom: 20px; }
+label { display: block; font-size: 12px; color: var(--ink-2); margin: 14px 0 4px; }
+input { width: 100%; font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--border);
+  border-radius: 8px; padding: 9px 12px; }
+input:focus { outline: 2px solid var(--s1); outline-offset: -1px; border-color: transparent; }
+button { width: 100%; margin-top: 20px; font: inherit; font-weight: 600; color: #fff; background: var(--s1);
+  border: 0; border-radius: 8px; padding: 10px; cursor: pointer; }
+button:disabled { opacity: .6; cursor: default; }
+.err { color: var(--critical); font-size: 13px; margin-top: 12px; min-height: 18px; }
+.err:not(:empty)::before { content: "\26A0  "; }
+</style>
+</head>
+<body>
+<div class="viz-root">
+  <form id="f" autocomplete="on" novalidate>
+    <h1>Fyno delivery reports</h1>
+    <div class="sub">Sign in to see the dashboard</div>
+    <label for="u">User name</label>
+    <input id="u" name="username" autocomplete="username" required autofocus>
+    <label for="p">Password</label>
+    <input id="p" name="password" type="password" autocomplete="current-password" required>
+    <button id="b" type="submit">Sign in</button>
+    <div class="err" id="e" role="alert"></div>
+  </form>
+</div>
+<script>
+"use strict";
+// only allow redirects to our own pages
+const next = (() => { const n = new URLSearchParams(location.search).get("next") || "/dashboard";
+  return /^\/[A-Za-z0-9_\-\/]*$/.test(n) && !n.startsWith("//") ? n : "/dashboard"; })();
+fetch("/auth/me", { cache: "no-store" }).then((r) => { if (r.ok) location.replace(next); });
+
+document.getElementById("f").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const b = document.getElementById("b"), e = document.getElementById("e");
+  const u = document.getElementById("u").value.trim(), p = document.getElementById("p").value;
+  if (!u || !p) { e.textContent = "Enter your user name and password."; return; }
+  b.disabled = true; b.textContent = "Signing in…"; e.textContent = "";
+  try {
+    const r = await fetch("/auth/login", { method: "POST", cache: "no-store",
+      headers: { "Content-Type": "application/json", "X-Requested-With": "fetch" },
+      body: JSON.stringify({ username: u, password: p }) });
+    if (r.ok) { location.replace(next); return; }
+    e.textContent = (await r.json().catch(() => ({}))).error || "Sign in failed (" + r.status + ").";
+  } catch { e.textContent = "Cannot reach the server."; }
+  document.getElementById("p").value = "";
+  b.disabled = false; b.textContent = "Sign in";
+});
+</script>
+</body>
+</html>

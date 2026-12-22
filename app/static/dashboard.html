@@ -1,0 +1,468 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fyno delivery reports</title>
+<style>
+.viz-root {
+  color-scheme: light;
+  --page: #f9f9f9; --surface: #ffffff; --ink: #191919; --ink-2: #666666;
+  --grid: #e7e7e7; --axis: #c2c2c2; --border: rgba(11,11,11,0.10);
+  --s1: #257de0; --s2: #f47230; --s3: #00b894; --s4: #f2a600; --s5: #ee7fac; --other: #9a9a9a;
+  --good: #0aac23; --warning: #fbb315; --critical: #dc3c3d; --wash: rgba(37,125,224,0.08);
+}
+@media (prefers-color-scheme: dark) {
+  .viz-root {
+    color-scheme: dark;
+    --page: #0b0b0b; --surface: #191919; --ink: #efefef; --ink-2: #9c9c9c;
+    --grid: #303030; --axis: #474747; --border: rgba(255,255,255,0.10);
+    --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #d28e05; --s5: #e24d8b; --other: #7a7a7a;
+    --wash: rgba(51,140,237,0.14);
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+.viz-root { background: var(--page); color: var(--ink); min-height: 100vh;
+  font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; padding: 24px; }
+.wrap { max-width: 1280px; margin: 0 auto; }
+header { display: flex; align-items: baseline; gap: 16px; flex-wrap: wrap; margin-bottom: 20px; }
+h1 { font-size: 20px; font-weight: 600; margin: 0; }
+h2 { font-size: 15px; font-weight: 600; margin: 0 0 2px; }
+.sub { color: var(--ink-2); font-size: 12px; }
+.pulse { display: inline-flex; align-items: center; gap: 6px; }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--good); }
+.dot.err { background: var(--critical); }
+.userbar { margin-left: auto; display: flex; gap: 12px; align-items: baseline; font-size: 13px; color: var(--ink-2); }
+.userbar a, .userbar button.link { color: var(--s1); background: none; border: 0; padding: 0; font: inherit; cursor: pointer; text-decoration: underline; }
+.tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 16px; }
+@media (max-width: 760px) { .tiles { grid-template-columns: repeat(2, 1fr); } }
+.tile, .card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; }
+.tile { padding: 14px 16px; }
+.tile .k { color: var(--ink-2); font-size: 12px; }
+.tile .v { font-size: 26px; font-weight: 600; margin-top: 2px; }
+.tile .n { color: var(--ink-2); font-size: 12px; margin-top: 2px; }
+.tile .v.warn::before { content: "\26A0 "; font-size: 18px; color: var(--critical); }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 16px; }
+@media (max-width: 900px) { .grid2 { grid-template-columns: 1fr; } }
+.card { padding: 16px; margin-bottom: 16px; }
+.grid2 .card { margin-bottom: 0; }
+.card-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 10px; flex-wrap: wrap; }
+.controls { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+select, input[type=date], button, a.btn {
+  font: inherit; font-size: 13px; color: var(--ink); background: var(--surface);
+  border: 1px solid var(--border); border-radius: 6px; padding: 5px 10px; text-decoration: none; cursor: pointer; }
+button:hover, a.btn:hover { background: var(--wash); }
+.chart { position: relative; width: 100%; }
+.chart svg { display: block; width: 100%; overflow: visible; }
+.chart text { fill: var(--ink-2); font-size: 11px; font-variant-numeric: tabular-nums; }
+.legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--ink-2); margin: 4px 0 6px; }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
+.tip { position: fixed; pointer-events: none; z-index: 10; background: var(--surface); color: var(--ink);
+  border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font-size: 12px;
+  box-shadow: 0 4px 16px rgba(0,0,0,.12); display: none; min-width: 140px; }
+.tip b { display: block; margin-bottom: 4px; }
+.tip .r { display: flex; justify-content: space-between; gap: 14px; font-variant-numeric: tabular-nums; }
+.tip i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 5px; }
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+th, td { text-align: right; padding: 6px 10px; border-bottom: 1px solid var(--grid); font-variant-numeric: tabular-nums; white-space: nowrap; }
+th:first-child, td:first-child { text-align: left; }
+th { color: var(--ink-2); font-weight: 500; font-size: 12px; }
+tbody tr.click { cursor: pointer; }
+tbody tr.click:hover, tbody tr.sel { background: var(--wash); }
+.scroll { overflow-x: auto; }
+.three { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: 12px; }
+@media (max-width: 900px) { .three { grid-template-columns: 1fr; } }
+.empty { color: var(--ink-2); padding: 24px 0; text-align: center; }
+.bar-cell { position: relative; }
+.bar-cell span { position: absolute; left: 0; top: 4px; bottom: 4px; background: var(--wash); border-radius: 0 3px 3px 0; }
+.bar-cell em { position: relative; font-style: normal; }
+</style>
+</head>
+<body>
+<div class="viz-root">
+<div class="wrap">
+
+<header>
+  <h1>Fyno delivery reports</h1>
+  <span class="sub pulse"><span id="dot" class="dot"></span><span id="status">connecting…</span></span>
+  <span class="sub" id="tz"></span>
+  <span class="userbar" id="userbar"></span>
+</header>
+
+<!-- Live -->
+<section class="tiles" id="tiles"></section>
+
+<div class="grid2">
+  <div class="card">
+    <div class="card-head"><div><h2>Throughput</h2><div class="sub">Reports saved per minute, last 60 minutes</div></div></div>
+    <div class="chart" id="c-throughput"></div>
+  </div>
+  <div class="card">
+    <div class="card-head"><div><h2>Save delay</h2><div class="sub">Time from receipt to saved in the database (ms), last 60 minutes</div></div></div>
+    <div class="legend" id="l-lag"></div>
+    <div class="chart" id="c-lag"></div>
+  </div>
+</div>
+
+<!-- Daily -->
+<div class="card">
+  <div class="card-head">
+    <div><h2>Daily report</h2><div class="sub">Reports received per day, by status. Click a day for details.</div></div>
+    <div class="controls">
+      <select id="days">
+        <option value="7">Last 7 days</option>
+        <option value="30" selected>Last 30 days</option>
+        <option value="90">Last 90 days</option>
+      </select>
+      <a class="btn" id="csv" href="#">Download CSV</a>
+    </div>
+  </div>
+  <div class="legend" id="l-daily"></div>
+  <div class="chart" id="c-daily"></div>
+  <div class="scroll" style="margin-top:12px"><table id="t-daily"></table></div>
+</div>
+
+<!-- Day detail -->
+<div class="card">
+  <div class="card-head">
+    <div><h2>Day detail</h2><div class="sub" id="day-sub">Reports per hour and breakdowns</div></div>
+    <div class="controls"><input type="date" id="day"></div>
+  </div>
+  <div class="chart" id="c-hourly"></div>
+  <div class="three">
+    <div><h2 style="font-size:13px">By status</h2><table id="t-status"></table></div>
+    <div><h2 style="font-size:13px">By channel</h2><table id="t-channel"></table></div>
+    <div><h2 style="font-size:13px">By provider</h2><table id="t-provider"></table></div>
+  </div>
+</div>
+
+<!-- Workers -->
+<div class="card">
+  <div class="card-head"><div><h2>Worker processes</h2><div class="sub">Counters since each process started; refreshed every 5 s</div></div></div>
+  <div class="scroll"><table id="t-workers"></table></div>
+</div>
+
+</div>
+<div class="tip" id="tip"></div>
+</div>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const nf = new Intl.NumberFormat("en-IN");
+const fmt = (n) => n == null ? "–" : nf.format(Math.round(n));
+const fmtMs = (n) => n == null ? "–" : n < 10 ? n.toFixed(1) + " ms" : n < 10000 ? fmt(n) + " ms" : (n / 1000).toFixed(1) + " s";
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const css = (v) => getComputedStyle(document.querySelector(".viz-root")).getPropertyValue(v).trim();
+const SLOTS = ["--s1", "--s2", "--s3", "--s4", "--s5"];
+let TZ = "Asia/Kolkata";
+
+async function getJSON(url) {
+  const r = await fetch(url, { cache: "no-store" });
+  if (r.status === 401) { location.replace("/login?next=/dashboard"); throw new Error("signed out"); }
+  if (!r.ok) throw new Error(r.status + " " + (await r.text()));
+  return r.json();
+}
+async function signOut() {
+  await fetch("/auth/logout", { method: "POST", headers: { "X-Requested-With": "fetch" } });
+  location.replace("/login");
+}
+getJSON("/auth/me").then((me) => {
+  $("userbar").innerHTML = `<span>${esc(me.username)} (${esc(me.role)})</span>` +
+    (me.role === "admin" && me.test_mode ? `<a href="/test">Test console</a>` : "") +
+    `<button class="link" id="signout">Sign out</button>`;
+  $("signout").addEventListener("click", signOut);
+}).catch(() => {});
+
+/* ---------- tooltip ---------- */
+const tip = $("tip");
+function showTip(ev, title, rows) {
+  tip.innerHTML = `<b>${esc(title)}</b>` + rows.map(([c, k, v]) =>
+    `<div class="r"><span>${c ? `<i style="background:${c}"></i>` : ""}${esc(k)}</span><span>${esc(v)}</span></div>`).join("");
+  tip.style.display = "block";
+  const w = tip.offsetWidth, h = tip.offsetHeight;
+  let x = ev.clientX + 14, y = ev.clientY + 14;
+  if (x + w > innerWidth - 8) x = ev.clientX - w - 14;
+  if (y + h > innerHeight - 8) y = ev.clientY - h - 14;
+  tip.style.left = x + "px"; tip.style.top = y + "px";
+}
+const hideTip = () => { tip.style.display = "none"; };
+
+/* ---------- chart helpers ---------- */
+// Round tick step (1, 2 or 5 x 10^k) giving at most 5 gridlines.
+function niceStep(v) {
+  if (!v || v <= 0) return 1;
+  const raw = v / 4, p = Math.pow(10, Math.floor(Math.log10(raw))), m = raw / p;
+  return (m <= 1 ? 1 : m <= 2 ? 2 : m <= 5 ? 5 : 10) * p;
+}
+const short = (n) => n >= 1e7 ? (n / 1e7).toFixed(n % 1e7 ? 1 : 0) + " Cr" : n >= 1e5 ? (n / 1e5).toFixed(n % 1e5 ? 1 : 0) + " L"
+  : n >= 1e3 ? (n / 1e3).toFixed(n % 1e3 ? 1 : 0) + "k" : String(+n.toFixed(1));
+const NS = "http://www.w3.org/2000/svg";
+function el(tag, attrs, parent) {
+  const e = document.createElementNS(NS, tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (parent) parent.appendChild(e);
+  return e;
+}
+function frame(host, height, maxV, unitFmt) {
+  host.innerHTML = "";
+  const W = Math.max(host.clientWidth, 280), H = height;
+  const m = { l: 48, r: 10, t: 8, b: 24 };
+  const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, height: H }, host);
+  const stepV = niceStep(maxV), n = Math.max(1, Math.ceil((maxV || 1) / stepV));
+  const top = stepV * n, ih = H - m.t - m.b, iw = W - m.l - m.r;
+  for (let i = 0; i <= n; i++) {
+    const v = stepV * i, y = m.t + ih - ih * i / n;
+    el("line", { x1: m.l, x2: W - m.r, y1: y, y2: y, stroke: i ? css("--grid") : css("--axis"), "stroke-width": 1 }, svg);
+    const t = el("text", { x: m.l - 6, y: y + 4, "text-anchor": "end" }, svg);
+    t.textContent = (unitFmt || short)(v);
+  }
+  return { svg, W, H, m, iw, ih, top, y: (v) => m.t + ih - ih * (v / top) };
+}
+function xLabels(f, labels, every) {
+  const step = f.iw / labels.length;
+  labels.forEach((lab, i) => {
+    if (i % every) return;
+    const t = el("text", { x: f.m.l + step * i + step / 2, y: f.H - 6, "text-anchor": "middle" }, f.svg);
+    t.textContent = lab;
+  });
+}
+// Rounded top only, anchored to the baseline.
+function barPath(x, y, w, h, r) {
+  r = Math.min(r, w / 2, h);
+  return `M${x},${y + h}V${y + r}Q${x},${y} ${x + r},${y}H${x + w - r}Q${x + w},${y} ${x + w},${y + r}V${y + h}Z`;
+}
+
+/* bars: labels[], series[{name,color,values[]}], stacked; tipTitle(i) */
+function barChart(host, { labels, series, height = 220, every = 1, tipTitle, extraRows }) {
+  const totals = labels.map((_, i) => series.reduce((a, s) => a + (s.values[i] || 0), 0));
+  const f = frame(host, height, Math.max(...totals, 0));
+  const step = f.iw / Math.max(labels.length, 1);
+  const bw = Math.max(2, Math.min(28, step - Math.max(2, step * 0.25)));
+  labels.forEach((lab, i) => {
+    const x = f.m.l + step * i + (step - bw) / 2;
+    let acc = 0;
+    const segs = series.map((s) => ({ s, v: s.values[i] || 0 })).filter((d) => d.v > 0);
+    segs.forEach((d, j) => {
+      const y0 = f.y(acc), y1 = f.y(acc + d.v);
+      const gap = j ? 2 : 0;                 // 2px surface gap between stacked segments
+      const h = Math.max(0, y0 - y1 - gap);
+      if (h > 0) {
+        if (j === segs.length - 1) el("path", { d: barPath(x, y1, bw, h, 4), fill: d.s.color }, f.svg);
+        else el("rect", { x, y: y1 + 0, width: bw, height: h, fill: d.s.color }, f.svg);
+      }
+      acc += d.v;
+    });
+    // hit target: whole column
+    const hit = el("rect", { x: f.m.l + step * i, y: f.m.t, width: step, height: f.ih, fill: "transparent" }, f.svg);
+    hit.addEventListener("mousemove", (ev) => {
+      const rows = series.filter((s) => s.values[i]).map((s) => [series.length > 1 ? s.color : null, s.name, fmt(s.values[i])]);
+      if (series.length > 1) rows.push([null, "Total", fmt(totals[i])]);
+      showTip(ev, tipTitle ? tipTitle(i) : lab, rows.concat(extraRows ? extraRows(i) : []));
+    });
+    hit.addEventListener("mouseleave", hideTip);
+  });
+  xLabels(f, labels, every);
+}
+
+/* lines with crosshair */
+function lineChart(host, { labels, series, height = 220, every = 1, unitFmt, tipFmt }) {
+  const all = series.flatMap((s) => s.values.filter((v) => v != null));
+  const f = frame(host, height, Math.max(...all, 0), unitFmt);
+  const step = f.iw / Math.max(labels.length, 1);
+  const X = (i) => f.m.l + step * i + step / 2;
+  series.forEach((s) => {
+    let d = "", pen = false;
+    s.values.forEach((v, i) => {
+      if (v == null) { pen = false; return; }
+      d += (pen ? "L" : "M") + X(i) + "," + f.y(v); pen = true;
+    });
+    el("path", { d, fill: "none", stroke: s.color, "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" }, f.svg);
+  });
+  xLabels(f, labels, every);
+  const cross = el("line", { y1: f.m.t, y2: f.m.t + f.ih, stroke: css("--axis"), "stroke-width": 1, visibility: "hidden" }, f.svg);
+  const dots = series.map((s) => el("circle", { r: 4, fill: s.color, stroke: css("--surface"), "stroke-width": 2, visibility: "hidden" }, f.svg));
+  const hit = el("rect", { x: f.m.l, y: f.m.t, width: f.iw, height: f.ih, fill: "transparent" }, f.svg);
+  hit.addEventListener("mousemove", (ev) => {
+    const r = f.svg.getBoundingClientRect();
+    const px = (ev.clientX - r.left) * (f.W / r.width);
+    const i = Math.max(0, Math.min(labels.length - 1, Math.floor((px - f.m.l) / step)));
+    cross.setAttribute("x1", X(i)); cross.setAttribute("x2", X(i)); cross.setAttribute("visibility", "visible");
+    series.forEach((s, k) => {
+      const v = s.values[i];
+      if (v == null) { dots[k].setAttribute("visibility", "hidden"); return; }
+      dots[k].setAttribute("cx", X(i)); dots[k].setAttribute("cy", f.y(v)); dots[k].setAttribute("visibility", "visible");
+    });
+    showTip(ev, labels[i], series.map((s) => [s.color, s.name, (tipFmt || fmt)(s.values[i])]));
+  });
+  hit.addEventListener("mouseleave", () => { hideTip(); cross.setAttribute("visibility", "hidden"); dots.forEach((d) => d.setAttribute("visibility", "hidden")); });
+}
+
+function legend(host, items) {
+  host.innerHTML = items.map((s) => `<span><i style="background:${s.color}"></i>${esc(s.name)}</span>`).join("");
+}
+
+/* ---------- live ---------- */
+let lastLive = null, prevReq = null, liveData = null;
+const hhmm = (iso) => new Date(iso).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: TZ });
+
+function tile(k, v, n, warn) {
+  return `<div class="tile"><div class="k">${esc(k)}</div><div class="v${warn ? " warn" : ""}">${v}</div><div class="n">${n || "&nbsp;"}</div></div>`;
+}
+
+function renderLive(d) {
+  const ws = d.workers;
+  const sum = (k) => ws.reduce((a, w) => a + w[k], 0);
+  const rate = d._rate;
+
+  const today = d.today_by_status.reduce((a, s) => a + s.cnt, 0);
+  const mins = d.minutes;
+  const prevMin = new Date(d.now); prevMin.setSeconds(0, 0); prevMin.setMinutes(prevMin.getMinutes() - 1);
+  const lastFull = (mins.find((m) => new Date(m.minute).getTime() === prevMin.getTime()) || { cnt: 0 }).cnt;
+  const peak = mins.reduce((a, m) => Math.max(a, m.cnt), 0);
+  const lagN = mins.reduce((a, m) => a + m.cnt, 0);
+  const lagAvg = lagN ? mins.reduce((a, m) => a + (m.lag_avg || 0) * m.cnt, 0) / lagN : null;
+  const lagMax = mins.reduce((a, m) => Math.max(a, m.lag_max || 0), 0);
+  const pending = sum("pending"), spoolFiles = ws.reduce((a, w) => Math.max(a, w.spool_files), 0);
+  const rejected = sum("rejected"), bad = sum("bad_payload");
+  const top = d.today_by_status[0];
+
+  $("tiles").innerHTML = [
+    tile("Received today", fmt(today), top ? `most: ${esc(top.status || "(blank)")} ${fmt(top.cnt)}` : ""),
+    tile("Incoming now", rate == null ? "–" : fmt(rate) + "/s", "accepted by the API"),
+    tile("Last full minute", fmt(lastFull), `peak ${fmt(peak)}/min in last hour`),
+    tile("Waiting to save", fmt(pending), "in memory, all workers", pending > 100000),
+    tile("Save delay (avg)", fmtMs(lagAvg), `max ${fmtMs(lagMax)} in last hour`),
+    tile("Spooled to disk", fmt(spoolFiles), spoolFiles ? "files waiting: database was down" : "no backlog", spoolFiles > 0),
+    tile("Rejected", fmt(rejected + bad), `${fmt(rejected)} busy (503), ${fmt(bad)} bad JSON`, rejected > 0),
+    tile("Workers", fmt(ws.length), "processes reporting"),
+  ].join("");
+
+  // fill the 60 minutes so gaps show as zero
+  const end = new Date(d.now); end.setSeconds(0, 0);
+  const byMin = new Map(mins.map((m) => [new Date(m.minute).getTime(), m]));
+  const labels = [], cnt = [], avg = [], max = [];
+  for (let i = 59; i >= 0; i--) {
+    const ts = end.getTime() - i * 60000, m = byMin.get(ts);
+    labels.push(hhmm(ts)); cnt.push(m ? m.cnt : 0);
+    avg.push(m ? m.lag_avg : null); max.push(m ? m.lag_max : null);
+  }
+  barChart($("c-throughput"), {
+    labels, every: 10, series: [{ name: "Saved", color: css("--s1"), values: cnt }],
+    extraRows: (i) => [[null, "≈ per second", fmt(cnt[i] / 60)]],
+  });
+  const lagSeries = [{ name: "Average", color: css("--s1"), values: avg }, { name: "Maximum", color: css("--s2"), values: max }];
+  legend($("l-lag"), lagSeries);
+  lineChart($("c-lag"), { labels, every: 10, series: lagSeries, unitFmt: (v) => short(v), tipFmt: fmtMs });
+
+  $("t-workers").innerHTML = ws.length ? `<thead><tr><th>Host / PID</th><th>Accepted</th><th>Saved</th><th>Waiting</th><th>Spooled</th><th>Busy 503</th><th>Bad JSON</th><th>Up since</th><th>Last seen</th></tr></thead><tbody>` +
+    ws.map((w) => `<tr><td>${esc(w.host)} / ${w.pid}</td><td>${fmt(w.requests)}</td><td>${fmt(w.written)}</td><td>${fmt(w.pending)}</td><td>${fmt(w.spooled)}</td><td>${fmt(w.rejected)}</td><td>${fmt(w.bad_payload)}</td><td>${new Date(w.started_at).toLocaleString("en-IN", { timeZone: TZ })}</td><td>${hhmm(w.updated_at)}:${String(new Date(w.updated_at).getSeconds()).padStart(2, "0")}</td></tr>`).join("") + "</tbody>"
+    : `<tbody><tr><td class="empty">No worker has reported in the last 30 seconds.</td></tr></tbody>`;
+}
+
+async function loadLive() {
+  try {
+    liveData = await getJSON("api/stats/live");
+    // accepted/s from the change in the workers' counters since the previous poll
+    // (uses the server's heartbeat times, so a slow poll does not skew it)
+    const reqNow = liveData.workers.reduce((a, w) => a + w.requests, 0);
+    const t = Math.max(0, ...liveData.workers.map((w) => Date.parse(w.updated_at)));
+    liveData._rate = prevReq && reqNow >= prevReq.v && t > prevReq.t ? (reqNow - prevReq.v) / ((t - prevReq.t) / 1000)
+      : prevReq && t === prevReq.t ? prevReq.rate : null;
+    prevReq = { v: reqNow, t, rate: liveData._rate };
+    TZ = liveData.timezone; $("tz").textContent = "Times in " + TZ;
+    renderLive(liveData);
+    $("dot").className = "dot"; $("status").textContent = "live · updated " + new Date().toLocaleTimeString("en-IN", { hour12: false });
+  } catch (e) {
+    $("dot").className = "dot err"; $("status").textContent = "cannot load: " + e.message;
+  }
+}
+
+/* ---------- daily ---------- */
+let dailyData = null, selectedDay = null;
+
+function statusColors(statuses) {
+  // fixed order by volume over the period; the top 4 get a slot each, the rest fold into Other
+  const named = statuses.slice(0, 4), map = {};
+  named.forEach((s, i) => { map[s] = css(SLOTS[i]); });
+  return { named, map, hasOther: statuses.length > 4 };
+}
+
+function renderDaily(d) {
+  const days = [...d.days].reverse();  // oldest first for the chart
+  const { named, map, hasOther } = statusColors(d.statuses);
+  const series = named.map((s) => ({ name: s || "(blank)", color: map[s], values: days.map((x) => x.by_status[s] || 0) }));
+  if (hasOther) series.push({ name: "Other", color: css("--other"), values: days.map((x) =>
+    Object.entries(x.by_status).filter(([k]) => !named.includes(k)).reduce((a, [, v]) => a + v, 0)) });
+  legend($("l-daily"), series);
+  if (!days.length) { $("c-daily").innerHTML = `<div class="empty">No reports in this period.</div>`; }
+  else barChart($("c-daily"), {
+    labels: days.map((x) => x.day.slice(5).split("-").reverse().join("/")),
+    every: Math.ceil(days.length / 15), series, height: 240,
+    tipTitle: (i) => new Date(days[i].day + "T00:00").toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short", year: "numeric" }),
+  });
+
+  const cols = d.statuses.slice(0, 8);
+  const rest = d.statuses.length > 8;
+  $("t-daily").innerHTML = `<thead><tr><th>Date</th><th>Total</th>${cols.map((s) => `<th>${esc(s || "(blank)")}</th>`).join("")}${rest ? "<th>Other</th>" : ""}<th>Peak / min</th><th>Avg save delay</th><th>Max save delay</th></tr></thead><tbody>` +
+    (d.days.length ? d.days.map((x) => {
+      const other = rest ? Object.entries(x.by_status).filter(([k]) => !cols.includes(k)).reduce((a, [, v]) => a + v, 0) : 0;
+      return `<tr class="click${x.day === selectedDay ? " sel" : ""}" data-day="${x.day}"><td>${x.day}</td><td><b>${fmt(x.total)}</b></td>${cols.map((s) => `<td>${fmt(x.by_status[s] || 0)}</td>`).join("")}${rest ? `<td>${fmt(other)}</td>` : ""}<td>${fmt(x.peak_per_min)}</td><td>${fmtMs(x.lag_avg)}</td><td>${fmtMs(x.lag_max)}</td></tr>`;
+    }).join("") : `<tr><td class="empty" colspan="99">No reports in this period.</td></tr>`) + "</tbody>";
+  $("t-daily").querySelectorAll("tr.click").forEach((tr) => tr.addEventListener("click", () => loadDay(tr.dataset.day)));
+}
+
+async function loadDaily() {
+  const days = $("days").value;
+  $("csv").href = "api/stats/daily.csv?days=" + days;
+  try { dailyData = await getJSON("api/stats/daily?days=" + days); renderDaily(dailyData); }
+  catch (e) { $("c-daily").innerHTML = `<div class="empty">Cannot load: ${esc(e.message)}</div>`; }
+}
+
+/* ---------- day detail ---------- */
+let dayData = null;
+function breakdown(host, rows) {
+  const total = rows.reduce((a, r) => a + r.cnt, 0), max = rows.reduce((a, r) => Math.max(a, r.cnt), 0);
+  host.innerHTML = rows.length ? `<thead><tr><th>Name</th><th>Reports</th><th>Share</th></tr></thead><tbody>` +
+    rows.map((r) => `<tr><td>${esc(r.key || "(blank)")}</td><td class="bar-cell"><span style="width:${max ? (r.cnt / max * 100) : 0}%"></span><em>${fmt(r.cnt)}</em></td><td>${total ? (r.cnt / total * 100).toFixed(1) : 0}%</td></tr>`).join("") + "</tbody>"
+    : `<tbody><tr><td class="empty">No data</td></tr></tbody>`;
+}
+function renderDay(d) {
+  const hours = Array.from({ length: 24 }, (_, h) => d.hourly.find((x) => x.hour === h));
+  const total = d.by_status.reduce((a, r) => a + r.cnt, 0);
+  $("day-sub").textContent = `${fmt(total)} reports on ${d.day}, per hour (${d.timezone})`;
+  barChart($("c-hourly"), {
+    labels: hours.map((_, h) => String(h).padStart(2, "0")), every: 2,
+    series: [{ name: "Reports", color: css("--s1"), values: hours.map((x) => x ? x.cnt : 0) }],
+    tipTitle: (h) => `${String(h).padStart(2, "0")}:00 – ${String(h).padStart(2, "0")}:59`,
+    extraRows: (h) => hours[h] ? [[null, "Avg save delay", fmtMs(hours[h].lag_avg)], [null, "Max save delay", fmtMs(hours[h].lag_max)]] : [],
+  });
+  breakdown($("t-status"), d.by_status); breakdown($("t-channel"), d.by_channel); breakdown($("t-provider"), d.by_provider);
+}
+async function loadDay(day) {
+  selectedDay = day || $("day").value || null;
+  try {
+    dayData = await getJSON("api/stats/day" + (selectedDay ? "?date=" + selectedDay : ""));
+    selectedDay = dayData.day; $("day").value = dayData.day;
+    renderDay(dayData);
+    if (dailyData) renderDaily(dailyData);
+  } catch (e) { $("c-hourly").innerHTML = `<div class="empty">Cannot load: ${esc(e.message)}</div>`; }
+}
+
+/* ---------- wiring ---------- */
+$("days").addEventListener("change", loadDaily);
+$("day").addEventListener("change", () => loadDay($("day").value));
+let rT; addEventListener("resize", () => { clearTimeout(rT); rT = setTimeout(() => {
+  if (liveData) renderLive(liveData); if (dailyData) renderDaily(dailyData); if (dayData) renderDay(dayData); }, 150); });
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => dispatchEvent(new Event("resize")));
+
+(async () => {
+  await loadLive();
+  loadDaily(); loadDay();
+  setInterval(loadLive, 5000);
+  setInterval(() => { loadDaily(); if (!selectedDay || selectedDay === dayData?.day) loadDay(selectedDay); }, 60000);
+})();
+</script>
+</body>
+</html>

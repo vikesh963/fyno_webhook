@@ -1,0 +1,53 @@
+﻿# Local TEST environment:  docker compose up -d --build
+#   Test console  http://localhost:8090/test
+#   Dashboard     http://localhost:8090/dashboard
+#   PostgreSQL    localhost:55432  (user fyno / password fyno / db fyno)
+#   Sign in       admin / Admin@Test-2026      OAuth client  fyno-test / fyno-test-secret-0123456789
+# The api runs exactly like production (Linux, gunicorn + uvicorn workers, uvloop)
+# but with TEST_MODE=1. Never copy TEST_MODE=1 to the live server.
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: fyno
+      POSTGRES_PASSWORD: fyno
+      POSTGRES_DB: fyno
+    command: ["postgres", "-c", "max_connections=200", "-c", "shared_buffers=512MB",
+              "-c", "wal_compression=on"]
+    ports: ["55432:5432"]   # 55432 so it does not clash with a locally installed PostgreSQL
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U fyno"]
+      interval: 2s
+      retries: 30
+
+  api:
+    build: .
+    depends_on:
+      postgres: {condition: service_healthy}
+    ports: ["8090:8000"]
+    environment:
+      DATABASE_URL: postgresql://fyno:fyno@postgres:5432/fyno
+      TEST_MODE: "1"
+      TEST_TARGET_URL: http://127.0.0.1:8000/api/FynoWebhook
+      WORKERS: "4"
+      MAX_BUFFER: ${MAX_BUFFER:-300000}
+      # Security (test values only; production gets its own from a secret store)
+      SECRET_KEY: ${SECRET_KEY:-local-test-only-secret-key-do-not-use-in-production}
+      WEBHOOK_AUTH: ${WEBHOOK_AUTH:-oauth}
+      WEBHOOK_TOKEN: ${WEBHOOK_TOKEN:-}
+      COOKIE_SECURE: "0"                       # plain http on localhost
+      ADMIN_USERNAME: admin
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-Admin@Test-2026}
+      FYNO_CLIENT_ID: fyno-test
+      FYNO_CLIENT_SECRET: ${FYNO_CLIENT_SECRET:-fyno-test-secret-0123456789}
+    volumes: [spool:/app/spool]   # spooled callbacks survive an api restart
+    sysctls:
+      net.core.somaxconn: 65535
+    ulimits:
+      nofile: {soft: 200000, hard: 200000}
+    stop_grace_period: 30s        # time for each worker to save its buffer
+
+volumes:
+  pgdata:
+  spool:

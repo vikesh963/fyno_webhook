@@ -1,0 +1,381 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fyno webhook – Test console</title>
+<style>
+.viz-root {
+  color-scheme: light;
+  --page: #f9f9f9; --surface: #ffffff; --ink: #191919; --ink-2: #666666;
+  --grid: #e7e7e7; --border: rgba(11,11,11,0.10); --wash: rgba(37,125,224,0.08);
+  --s1: #257de0; --good: #0aac23; --good-text: #006c10; --warning: #fbb315; --critical: #dc3c3d;
+  --code: #f3f3f3;
+}
+@media (prefers-color-scheme: dark) {
+  .viz-root {
+    color-scheme: dark;
+    --page: #0b0b0b; --surface: #191919; --ink: #efefef; --ink-2: #9c9c9c;
+    --grid: #303030; --border: rgba(255,255,255,0.10); --wash: rgba(51,140,237,0.14);
+    --s1: #338ced; --good-text: #53c556; --code: #222222;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+.viz-root { background: var(--page); color: var(--ink); min-height: 100vh;
+  font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; padding: 24px; }
+.wrap { max-width: 1280px; margin: 0 auto; }
+header { display: flex; align-items: baseline; gap: 16px; flex-wrap: wrap; margin-bottom: 12px; }
+h1 { font-size: 20px; font-weight: 600; margin: 0; }
+h2 { font-size: 15px; font-weight: 600; margin: 0 0 2px; }
+a { color: var(--s1); }
+.sub { color: var(--ink-2); font-size: 12px; }
+.banner { border: 1px solid var(--warning); background: color-mix(in srgb, var(--warning) 12%, transparent);
+  border-radius: 8px; padding: 8px 12px; margin-bottom: 16px; font-size: 13px; }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 16px; margin-bottom: 16px; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.grid2 > .card { margin-bottom: 0; }
+@media (max-width: 960px) { .grid2 { grid-template-columns: 1fr; } }
+.row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 10px 0; }
+label { font-size: 12px; color: var(--ink-2); display: inline-flex; flex-direction: column; gap: 3px; }
+input, select, button, textarea { font: inherit; font-size: 13px; color: var(--ink); background: var(--surface);
+  border: 1px solid var(--border); border-radius: 6px; padding: 6px 10px; }
+input[type=number] { width: 120px; }
+button { cursor: pointer; }
+button:hover { background: var(--wash); }
+button.primary { background: var(--s1); border-color: var(--s1); color: #fff; }
+button.primary:hover { filter: brightness(1.08); }
+button:disabled { opacity: .5; cursor: default; }
+textarea { width: 100%; min-height: 300px; font: 12px/1.5 ui-monospace, Consolas, monospace; background: var(--code); }
+pre { background: var(--code); border-radius: 6px; padding: 10px; font: 12px/1.5 ui-monospace, Consolas, monospace;
+  white-space: pre-wrap; word-break: break-all; margin: 8px 0 0; max-height: 260px; overflow: auto; }
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+th, td { text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--grid); white-space: nowrap; font-variant-numeric: tabular-nums; }
+th { color: var(--ink-2); font-weight: 500; font-size: 12px; }
+td.num, th.num { text-align: right; }
+.scroll { overflow-x: auto; }
+.badge { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 600; padding: 1px 8px; border-radius: 10px; border: 1px solid; }
+.pass { color: var(--good-text); border-color: var(--good); }
+.fail { color: var(--critical); border-color: var(--critical); }
+.skip, .run { color: var(--ink-2); border-color: var(--border); }
+.pass::before { content: "\2713"; } .fail::before { content: "\2717"; } .skip::before { content: "\2013"; } .run::before { content: "\25CB"; }
+.checks td:first-child { width: 90px; }
+.bar { height: 8px; background: var(--grid); border-radius: 4px; overflow: hidden; margin: 8px 0; }
+.bar span { display: block; height: 100%; background: var(--s1); border-radius: 4px; transition: width .4s; }
+.kv { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-top: 10px; }
+.kv div { background: var(--page); border-radius: 8px; padding: 8px 10px; }
+.kv b { display: block; font-size: 18px; font-weight: 600; }
+.kv span { font-size: 12px; color: var(--ink-2); }
+@media (max-width: 700px) { .kv { grid-template-columns: repeat(2, 1fr); } }
+code { font: 12px ui-monospace, Consolas, monospace; background: var(--code); padding: 1px 5px; border-radius: 4px; }
+ol { margin: 6px 0 0; padding-left: 20px; } ol li { margin: 4px 0; }
+</style>
+</head>
+<body>
+<div class="viz-root">
+<div class="wrap">
+
+<header>
+  <h1>Test console</h1>
+  <a href="/dashboard">Open dashboard ↗</a>
+  <span class="sub" id="info"></span>
+  <span class="sub" style="margin-left:auto" id="userbar"></span>
+</header>
+<div class="banner">⚠ Test mode is on. This page sends callbacks to this server and can empty its tables. Never set <code>TEST_MODE=1</code> on the live server.</div>
+
+<!-- 1. Quick checks -->
+<div class="card">
+  <div class="row" style="justify-content:space-between;margin-top:0">
+    <div><h2>1. Quick checks</h2><div class="sub">Sends real callbacks to <code>/api/FynoWebhook</code> and confirms each result in PostgreSQL.</div></div>
+    <div class="row" style="margin:0">
+      <button class="primary" id="run-checks">Run all checks</button>
+    </div>
+  </div>
+  <table class="checks"><tbody id="checks"></tbody></table>
+</div>
+
+<div class="grid2">
+  <!-- 2. Send one -->
+  <div class="card">
+    <h2>2. Send a callback</h2>
+    <div class="sub">Edit the body exactly as Fyno would send it, then send. The row is looked up in the database afterwards.</div>
+    <div class="row">
+      <button id="new-sample">New sample</button>
+      <button class="primary" id="send-one">Send</button>
+      <button id="send-dup">Send 3 times (duplicate)</button>
+      <button id="send-bad">Send invalid JSON</button>
+    </div>
+    <textarea id="body" spellcheck="false"></textarea>
+    <pre id="send-out">Response appears here.</pre>
+  </div>
+
+  <!-- 3. Burst -->
+  <div class="card">
+    <h2>3. Burst / load test</h2>
+    <div class="sub">The server sends callbacks to itself over HTTP, then counts that every callback answered 200 was saved. A single generator process reaches a few thousand per second; for the full production test run <code>loadtest.py</code> from another machine.</div>
+    <div class="row">
+      <label>Callbacks<input id="b-count" type="number" value="10000" min="1" max="1000000"></label>
+      <label>Concurrent connections<input id="b-conc" type="number" value="500" min="1" max="5000"></label>
+      <button data-preset="1000,100">1k</button>
+      <button data-preset="10000,500">10k</button>
+      <button data-preset="100000,1000">1 lakh</button>
+      <button class="primary" id="b-start">Start</button>
+    </div>
+    <div id="b-live" class="sub">No burst running.</div>
+    <div class="bar"><span id="b-bar" style="width:0"></span></div>
+    <div class="kv" id="b-kv"></div>
+  </div>
+</div>
+<div style="height:16px"></div>
+
+<!-- 4. History -->
+<div class="card">
+  <h2>4. Burst history</h2>
+  <div class="scroll"><table id="runs"></table></div>
+</div>
+
+<!-- 5. Recent -->
+<div class="card">
+  <div class="row" style="justify-content:space-between;margin-top:0">
+    <div><h2>5. Latest saved records</h2><div class="sub">Newest first, refreshed every 3 s.</div></div>
+    <label style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" id="auto" checked> auto refresh</label>
+  </div>
+  <div class="scroll"><table id="recent"></table></div>
+</div>
+
+<!-- 6. Drills -->
+<div class="card">
+  <h2>6. Failure drills (run from a terminal in the project folder)</h2>
+  <ol>
+    <li><b>Database outage:</b> <code>docker compose stop postgres</code>, send some callbacks here (they still get 200), watch <i>Spooled to disk</i> on the dashboard, then <code>docker compose start postgres</code>. Within about 10 s the spooled callbacks appear below and the counts match.</li>
+    <li><b>Restart during load:</b> start a 1 lakh burst, then <code>docker compose restart api</code>. Each worker saves its buffer before it stops; requests that were still in flight come back as errors, so compare <i>OK</i> with <i>Saved</i> in the history (they must be equal).</li>
+    <li><b>Overload:</b> start the API with <code>MAX_BUFFER=1000</code> and the database stopped; once the buffer is full the API answers <code>503</code> with <code>Retry-After</code>.</li>
+  </ol>
+  <div class="row"><button id="reset">Empty all tables…</button><span class="sub">Deletes every saved callback, the statistics and the burst history in this test database.</span></div>
+</div>
+
+</div>
+</div>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const nf = new Intl.NumberFormat("en-IN");
+const fmt = (n) => n == null ? "–" : nf.format(Math.round(n));
+const ms = (n) => n == null ? "–" : (n < 10 ? n.toFixed(1) : fmt(n)) + " ms";
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const sleep = (t) => new Promise((r) => setTimeout(r, t));
+const badge = (s, label) => `<span class="badge ${s}">${esc(label || { pass: "Pass", fail: "Fail", skip: "Skipped", run: "Running" }[s])}</span>`;
+let INFO = { webhook_auth: "off", flush_interval_ms: 500 };
+let AUTH = { mode: "off", headers: {} };  // credentials the console uses, like Fyno would
+
+async function api(url, opts = {}) {
+  const r = await fetch(url, { cache: "no-store", ...opts, headers: { "X-Requested-With": "fetch", ...(opts.headers || {}) } });
+  if (r.status === 401) { location.replace("/login?next=/test"); throw new Error("signed out"); }
+  if (!r.ok) throw new Error(`${r.status} ${await r.text()}`);
+  return r.json();
+}
+async function refreshAuth() { AUTH = await api("api/test/webhook-auth"); }
+// auth: undefined = the console's valid credentials, or an explicit headers object
+async function sendRaw(body, auth) {
+  const headers = { "Content-Type": "application/json", ...(auth === undefined ? AUTH.headers : auth) };
+  const t0 = performance.now();
+  const r = await fetch("api/FynoWebhook", { method: "POST", headers, body });
+  return { status: r.status, text: await r.text(), ms: performance.now() - t0, retryAfter: r.headers.get("Retry-After") };
+}
+// wait until the batch writer has saved rows for msg_id (or timeout)
+async function waitRows(msgId, want = 1, timeout = 6000) {
+  const end = Date.now() + timeout;
+  let rows = [];
+  while (Date.now() < end) {
+    rows = await api("api/test/lookup?msg_id=" + encodeURIComponent(msgId));
+    if (rows.length >= want) break;
+    await sleep(250);
+  }
+  return rows;
+}
+
+/* ---------- 1. quick checks ---------- */
+const CHECKS = [
+  ["valid", "Valid Fyno callback is answered 200 quickly"],
+  ["saved", "It is saved in PostgreSQL with the fields mapped (status, channel, provider, order id)"],
+  ["extra", "A field Fyno adds later is kept in the stored payload"],
+  ["dup", "The same callback sent 3 times (Fyno retry) is stored once"],
+  ["badjson", "Invalid JSON is answered 400 and not stored"],
+  ["notobj", "JSON that is not an object (e.g. a number) is answered 400"],
+  ["batch", "A list of callbacks in one request is accepted and each is stored"],
+  ["noauth", "A callback without credentials is answered 401 and not stored"],
+  ["badauth", "A forged or wrong token is answered 401"],
+];
+function renderChecks(state) {
+  $("checks").innerHTML = CHECKS.map(([k, label]) => {
+    const s = state[k] || {};
+    return `<tr><td>${s.s ? badge(s.s) : ""}</td><td>${esc(label)}<div class="sub">${esc(s.d || "")}</div></td></tr>`;
+  }).join("");
+}
+renderChecks({});
+
+$("run-checks").addEventListener("click", async () => {
+  const btn = $("run-checks"); btn.disabled = true;
+  const st = {}; const set = (k, s, d) => { st[k] = { s, d }; renderChecks(st); };
+  CHECKS.forEach(([k]) => set(k, "run", ""));
+  try {
+    await refreshAuth();
+    // valid + saved + extra
+    const p = await api("api/test/sample"); p.future_field = "kept-" + Date.now();
+    const body = JSON.stringify(p);
+    const r = await sendRaw(body);
+    set("valid", r.status === 200 ? "pass" : "fail", `HTTP ${r.status} in ${ms(r.ms)} · auth: ${AUTH.mode}`);
+    if (r.status === 200) {
+      const rows = await waitRows(p.msg_id);
+      const row = rows[0];
+      const ok = row && row.status === p.status && row.channel === p.channel && row.provider_name === p.providername && row.order_id === p.order_id;
+      set("saved", ok ? "pass" : "fail", row ? `row id ${row.id}, saved ${Math.round(new Date(row.inserted_at) - new Date(row.received_at))} ms after receipt` : "not found after 6 s");
+      const kept = row && JSON.parse(row.payload).future_field === p.future_field;
+      set("extra", kept ? "pass" : "fail", kept ? `payload.future_field = ${p.future_field}` : "field missing");
+    } else { set("saved", "skip", "first check failed"); set("extra", "skip", "first check failed"); }
+
+    // duplicate
+    const d = await api("api/test/sample"); const db = JSON.stringify(d);
+    const codes = []; for (let i = 0; i < 3; i++) codes.push((await sendRaw(db)).status);
+    await sleep(INFO.flush_interval_ms + 900);
+    const dr = await waitRows(d.msg_id, 1);
+    set("dup", codes.every((c) => c === 200) && dr.length === 1 ? "pass" : "fail", `answers ${codes.join(", ")}; rows stored: ${dr.length}`);
+
+    // bad json / not object
+    const b = await sendRaw('{"msg_id": "broken", ');
+    set("badjson", b.status === 400 ? "pass" : "fail", `HTTP ${b.status} ${b.text}`);
+    const n = await sendRaw("42");
+    set("notobj", n.status === 400 ? "pass" : "fail", `HTTP ${n.status} ${n.text}`);
+
+    // list
+    const l1 = await api("api/test/sample"), l2 = await api("api/test/sample");
+    const lr = await sendRaw(JSON.stringify([l1, l2]));
+    const r1 = await waitRows(l1.msg_id), r2 = await waitRows(l2.msg_id);
+    set("batch", lr.status === 200 && r1.length === 1 && r2.length === 1 ? "pass" : "fail", `HTTP ${lr.status}; stored ${r1.length + r2.length} of 2`);
+
+    // auth
+    if (AUTH.mode === "off") {
+      set("noauth", "skip", "WEBHOOK_AUTH=off on this server"); set("badauth", "skip", "WEBHOOK_AUTH=off on this server");
+    } else {
+      const na = await api("api/test/sample");
+      const t = await sendRaw(JSON.stringify(na), {});
+      await sleep(INFO.flush_interval_ms + 300);
+      const stored = (await api("api/test/lookup?msg_id=" + na.msg_id)).length;
+      set("noauth", t.status === 401 && stored === 0 ? "pass" : "fail", `HTTP ${t.status}; rows stored: ${stored}`);
+      // a token with a valid shape but signed with another key, plus a wrong shared token
+      const forged = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJmeW5vIiwidHlwIjoiY2xpZW50IiwiZXhwIjo0MTAyNDQ0ODAwfQ.c2lnbmVkLXdpdGgtYW5vdGhlci1rZXk";
+      const f = await sendRaw(JSON.stringify(await api("api/test/sample")), { Authorization: "Bearer " + forged, "X-Webhook-Token": "wrong-token-value" });
+      set("badauth", f.status === 401 ? "pass" : "fail", `HTTP ${f.status}`);
+    }
+  } catch (e) {
+    CHECKS.forEach(([k]) => { if (st[k]?.s === "run") set(k, "fail", e.message); });
+  }
+  btn.disabled = false;
+  loadRecent();
+});
+
+/* ---------- 2. send one ---------- */
+async function newSample() { $("body").value = JSON.stringify(await api("api/test/sample"), null, 4); }
+$("new-sample").addEventListener("click", newSample);
+async function sendEditor(times) {
+  await refreshAuth();
+  const body = $("body").value;
+  let msgId = null; try { msgId = JSON.parse(body).msg_id; } catch {}
+  const out = [];
+  for (let i = 0; i < times; i++) { const r = await sendRaw(body); out.push(`HTTP ${r.status} ${r.text}  (${ms(r.ms)})${r.retryAfter ? "  Retry-After: " + r.retryAfter : ""}`); }
+  $("send-out").textContent = out.join("\n") + "\n\nLooking up the row…";
+  if (!msgId) { $("send-out").textContent = out.join("\n") + "\n\nNo msg_id in the body, so the row cannot be looked up."; return; }
+  await sleep(INFO.flush_interval_ms + 300);
+  const rows = await waitRows(msgId, 1, 4000);
+  $("send-out").textContent = out.join("\n") + `\n\nRows in fyno_delivery_report with msg_id ${msgId}: ${rows.length}\n` +
+    rows.map((r) => JSON.stringify({ ...r, payload: JSON.parse(r.payload) }, null, 2)).join("\n");
+  loadRecent();
+}
+$("send-one").addEventListener("click", () => sendEditor(1));
+$("send-dup").addEventListener("click", () => sendEditor(3));
+$("send-bad").addEventListener("click", async () => {
+  await refreshAuth();
+  const r = await sendRaw('{"msg_id": "oops", "status": ');
+  $("send-out").textContent = `Sent a truncated body.\nHTTP ${r.status} ${r.text}  (${ms(r.ms)})`;
+});
+
+/* ---------- 3/4. burst ---------- */
+document.querySelectorAll("[data-preset]").forEach((b) => b.addEventListener("click", () => {
+  const [c, k] = b.dataset.preset.split(","); $("b-count").value = c; $("b-conc").value = k;
+}));
+let activeRun = null;
+$("b-start").addEventListener("click", async () => {
+  $("b-start").disabled = true;
+  try {
+    const r = await api("api/test/burst", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ count: +$("b-count").value, concurrency: +$("b-conc").value }) });
+    activeRun = r.id;
+  } catch (e) { $("b-live").textContent = "Could not start: " + e.message; $("b-start").disabled = false; }
+  loadRuns();
+});
+function renderActive(run) {
+  if (!run) return;
+  const done = run.status === "passed" || run.status === "failed";
+  const pct = run.status === "running" ? run.sent / run.requested * 100 : run.status === "verifying" ? 100 : 100;
+  $("b-bar").style.width = pct.toFixed(1) + "%";
+  $("b-live").innerHTML = `Burst #${run.id}: ${run.status === "running" ? `sending ${fmt(run.sent)} of ${fmt(run.requested)}…`
+    : run.status === "verifying" ? `all sent, checking the database: ${fmt(run.saved)} of ${fmt(run.ok)} saved…`
+    : badge(run.status === "passed" ? "pass" : "fail", run.status === "passed" ? "Passed" : "Failed") + " " + esc(run.note || "")}`;
+  $("b-kv").innerHTML = [
+    ["Requests/s", fmt(run.req_per_s)], ["Duration", run.duration_s ? run.duration_s.toFixed(1) + " s" : "–"],
+    ["Answered 200", fmt(run.ok)], ["Saved in DB", fmt(run.saved)],
+    ["p50 latency", ms(run.p50_ms)], ["p95 latency", ms(run.p95_ms)], ["p99 latency", ms(run.p99_ms)], ["Errors", fmt(run.errors)],
+  ].map(([k, v]) => `<div><span>${k}</span><b>${v}</b></div>`).join("");
+  if (done && run.id === activeRun) { activeRun = null; $("b-start").disabled = false; }
+}
+async function loadRuns() {
+  let runs = [];
+  try { runs = await api("api/test/runs?limit=20"); } catch { return; }
+  const active = runs.find((r) => r.status === "running" || r.status === "verifying");
+  if (active) { activeRun = active.id; $("b-start").disabled = true; }
+  renderActive(runs.find((r) => r.id === activeRun) || runs[0]);
+  $("runs").innerHTML = `<thead><tr><th>#</th><th>Started</th><th>Result</th><th class="num">Callbacks</th><th class="num">Concurrent</th><th class="num">Req/s</th><th class="num">200 OK</th><th class="num">Saved</th><th class="num">Errors</th><th class="num">p50</th><th class="num">p99</th><th class="num">Max</th><th>Responses</th></tr></thead><tbody>` +
+    (runs.length ? runs.map((r) => `<tr><td>${r.id}</td><td>${new Date(r.started_at).toLocaleString("en-IN", { hour12: false })}</td><td>${
+      r.status === "passed" ? badge("pass") : r.status === "failed" ? badge("fail") : badge("run", r.status)}</td><td class="num">${fmt(r.requested)}</td><td class="num">${fmt(r.concurrency)}</td><td class="num">${fmt(r.req_per_s)}</td><td class="num">${fmt(r.ok)}</td><td class="num">${fmt(r.saved)}</td><td class="num">${fmt(r.errors)}</td><td class="num">${ms(r.p50_ms)}</td><td class="num">${ms(r.p99_ms)}</td><td class="num">${ms(r.max_ms)}</td><td class="sub">${esc(r.codes ? Object.entries(typeof r.codes === "string" ? JSON.parse(r.codes) : r.codes).map(([k, v]) => k + ": " + fmt(v)).join(", ") : "")}</td></tr>`).join("")
+      : `<tr><td colspan="13" class="sub">No bursts yet.</td></tr>`) + "</tbody>";
+}
+
+/* ---------- 5. recent ---------- */
+async function loadRecent() {
+  let rows = [];
+  try { rows = await api("api/test/recent?limit=25"); } catch (e) { $("recent").innerHTML = `<tr><td class="sub">${esc(e.message)}</td></tr>`; return; }
+  $("recent").innerHTML = `<thead><tr><th class="num">id</th><th>Received</th><th class="num">Save delay</th><th>msg_id</th><th>Status</th><th>Channel</th><th>Provider</th><th>Recipient</th><th>Order id</th><th>Account</th></tr></thead><tbody>` +
+    (rows.length ? rows.map((r) => `<tr><td class="num">${r.id}</td><td>${new Date(r.received_at).toLocaleTimeString("en-IN", { hour12: false })}</td><td class="num">${ms(new Date(r.inserted_at) - new Date(r.received_at))}</td><td>${esc(r.msg_id)}</td><td>${esc(r.status)}</td><td>${esc(r.channel)}</td><td>${esc(r.provider_name)}</td><td>${esc(r.recipient)}</td><td>${esc(r.order_id)}</td><td>${esc(r.account_name)}</td></tr>`).join("")
+      : `<tr><td colspan="10" class="sub">Nothing saved yet.</td></tr>`) + "</tbody>";
+}
+
+/* ---------- 6. reset ---------- */
+$("reset").addEventListener("click", async () => {
+  if (prompt('This empties every table in this test database. Type RESET to confirm.') !== "RESET") return;
+  try { await api("api/test/reset", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ confirm: "RESET" }) }); }
+  catch (e) { alert(e.message); }
+  loadRecent(); loadRuns();
+});
+
+/* ---------- start ---------- */
+(async () => {
+  try {
+    INFO = await api("api/test/info");
+    $("info").textContent = `batch ${fmt(INFO.batch_size)} rows / ${INFO.flush_interval_ms} ms · buffer limit ${fmt(INFO.max_buffer)} per worker · webhook auth: ${INFO.webhook_auth}`;
+    const me = await api("/auth/me");
+    $("userbar").innerHTML = `${esc(me.username)} (${esc(me.role)}) · <a href="#" id="signout">Sign out</a>`;
+    $("signout").addEventListener("click", async (e) => {
+      e.preventDefault();
+      await fetch("/auth/logout", { method: "POST", headers: { "X-Requested-With": "fetch" } });
+      location.replace("/login");
+    });
+  } catch (e) { $("info").textContent = "Cannot reach the test API: " + e.message; }
+  newSample(); loadRuns(); loadRecent();
+  if (new URLSearchParams(location.search).get("autorun") === "1") $("run-checks").click();
+  setInterval(() => { if ($("auto").checked) loadRecent(); }, 3000);
+  setInterval(loadRuns, 1000);
+})();
+</script>
+</body>
+</html>
