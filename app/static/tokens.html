@@ -143,7 +143,7 @@ function howto(token, scopes) {
   const base = location.origin;
   let h = "";
   if (scopes.includes("webhook")) h += `<b>Send a delivery report</b> (Fyno → HEADERS tab: <code>Authorization</code> = <code>Bearer &lt;token&gt;</code>)
-<pre>curl -X POST ${esc(base)}/api/FynoWebhook -H "Content-Type: application/json" -H "Authorization: Bearer ${esc(token)}" -d '{"msg_id":"test-1","status":"DELIVERED"}'</pre>`;
+<pre>curl -X POST ${esc(base)}/api/FynoWebhook -H "Content-Type: application/json" -H "Authorization: Bearer ${esc(token)}" -d '{"msg_id":"test-1","to":"919876543210","channel":"whatsapp","provider":"meta","final_status":"Delivered"}'</pre>`;
   if (scopes.includes("read")) h += `<b>Read the daily report</b>
 <pre>curl ${esc(base)}/api/stats/daily?days=7 -H "Authorization: Bearer ${esc(token)}"</pre>`;
   return h;

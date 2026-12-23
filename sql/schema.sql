@@ -1,31 +1,72 @@
 -- Fyno delivery reports (DLR). One row per distinct callback.
 -- dedup_key = md5 of the raw request body, so a callback that Fyno retries is stored once.
+-- Columns follow the Fyno payload field names, except:
+--   to -> recipient, provider -> provider_name, final_status -> status
+-- (status, channel and provider_name feed the per-minute rollup and the dashboard).
+-- The *_ts fields and request_ts are stored exactly as Fyno sends them (text).
 CREATE TABLE IF NOT EXISTS fyno_delivery_report (
-    id               bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    dedup_key        uuid        NOT NULL,
-    received_at      timestamptz NOT NULL,
-    msg_id           text,
-    status           text,
-    custom_id        text,
-    recipient        text,
-    provider_name    text,
-    message          text,
-    request_time     text,   -- Fyno {{senttime}}, stored as sent
-    delivery_time    text,   -- Fyno {{dlrtime}}, stored as sent
-    account_name     text,
-    reference_msg_id text,
-    order_id         text,
-    category         text,
-    channel          text,
-    payload          jsonb       NOT NULL,  -- full original body, nothing is lost
-    inserted_at      timestamptz NOT NULL DEFAULT now()
+    id                    bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    dedup_key             uuid        NOT NULL,
+    received_at           timestamptz NOT NULL,
+    msg_id                text,
+    custom_id             text,
+    request_ts            text,
+    distinct_id           text,
+    recipient             text,          -- "to"
+    channel               text,
+    notification_event    text,
+    template              text,
+    provider_name         text,          -- "provider"
+    provider_template_id  text,
+    integration           text,
+    routing               text,
+    campaign_name         text,
+    credits_used          numeric,
+    submission_status     text,
+    response_msg          text,
+    status                text,          -- "final_status"
+    delivery_statuses     text,
+    whatsapp_replies      text,
+    delivered_ts          text,
+    answered_read_open_ts text,
+    clicked_keypress_ts   text,
+    deleted_ts            text,
+    undelivered_ts        text,
+    noanswer_ts           text,
+    denied_ts             text,
+    payload               jsonb       NOT NULL,  -- full original body, nothing is lost
+    inserted_at           timestamptz NOT NULL DEFAULT now()
 );
 
-CREATE UNIQUE INDEX IF NOT EXISTS ux_fyno_dlr_dedup     ON fyno_delivery_report (dedup_key);
-CREATE INDEX        IF NOT EXISTS ix_fyno_dlr_msg_id    ON fyno_delivery_report (msg_id);
-CREATE INDEX        IF NOT EXISTS ix_fyno_dlr_order_id  ON fyno_delivery_report (order_id);
-CREATE INDEX        IF NOT EXISTS ix_fyno_dlr_custom_id ON fyno_delivery_report (custom_id);
-CREATE INDEX        IF NOT EXISTS brin_fyno_dlr_received ON fyno_delivery_report USING brin (received_at);
+-- Upgrade a table created for the earlier payload: add the new columns (old columns and
+-- old rows are kept as they are; new callbacks leave them empty).
+ALTER TABLE fyno_delivery_report
+    ADD COLUMN IF NOT EXISTS request_ts            text,
+    ADD COLUMN IF NOT EXISTS distinct_id           text,
+    ADD COLUMN IF NOT EXISTS notification_event    text,
+    ADD COLUMN IF NOT EXISTS template              text,
+    ADD COLUMN IF NOT EXISTS provider_template_id  text,
+    ADD COLUMN IF NOT EXISTS integration           text,
+    ADD COLUMN IF NOT EXISTS routing               text,
+    ADD COLUMN IF NOT EXISTS campaign_name         text,
+    ADD COLUMN IF NOT EXISTS credits_used          numeric,
+    ADD COLUMN IF NOT EXISTS submission_status     text,
+    ADD COLUMN IF NOT EXISTS response_msg          text,
+    ADD COLUMN IF NOT EXISTS delivery_statuses     text,
+    ADD COLUMN IF NOT EXISTS whatsapp_replies      text,
+    ADD COLUMN IF NOT EXISTS delivered_ts          text,
+    ADD COLUMN IF NOT EXISTS answered_read_open_ts text,
+    ADD COLUMN IF NOT EXISTS clicked_keypress_ts   text,
+    ADD COLUMN IF NOT EXISTS deleted_ts            text,
+    ADD COLUMN IF NOT EXISTS undelivered_ts        text,
+    ADD COLUMN IF NOT EXISTS noanswer_ts           text,
+    ADD COLUMN IF NOT EXISTS denied_ts             text;
+
+CREATE UNIQUE INDEX IF NOT EXISTS ux_fyno_dlr_dedup       ON fyno_delivery_report (dedup_key);
+CREATE INDEX        IF NOT EXISTS ix_fyno_dlr_msg_id      ON fyno_delivery_report (msg_id);
+CREATE INDEX        IF NOT EXISTS ix_fyno_dlr_custom_id   ON fyno_delivery_report (custom_id);
+CREATE INDEX        IF NOT EXISTS ix_fyno_dlr_distinct_id ON fyno_delivery_report (distinct_id);
+CREATE INDEX        IF NOT EXISTS brin_fyno_dlr_received  ON fyno_delivery_report USING brin (received_at);
 
 -- Per-minute rollup, updated in the same transaction as each batch insert (only for rows
 -- actually inserted, so retries and replays never double count). The dashboard and the
@@ -59,7 +100,7 @@ CREATE TABLE IF NOT EXISTS fyno_worker_stats (
 );
 
 -- Burst tests started from the Test console (TEST_MODE=1 only). Test callbacks carry
--- account_name = 'TEST-<id>' so they can be counted and told apart from live data.
+-- campaign_name = 'TEST-<id>' so they can be counted and told apart from live data.
 CREATE TABLE IF NOT EXISTS fyno_test_run (
     id           bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     started_at   timestamptz NOT NULL DEFAULT now(),
@@ -134,8 +175,10 @@ CREATE TABLE IF NOT EXISTS auth_event (
 );
 CREATE INDEX IF NOT EXISTS brin_auth_event_at ON auth_event USING brin (at);
 
--- Latest status per message (handy for lookups).
-CREATE OR REPLACE VIEW fyno_latest_status AS
+-- Latest status per message (handy for lookups). Dropped and re-created so it picks up
+-- columns added above.
+DROP VIEW IF EXISTS fyno_latest_status;
+CREATE VIEW fyno_latest_status AS
 SELECT DISTINCT ON (msg_id) *
 FROM fyno_delivery_report
 WHERE msg_id IS NOT NULL

@@ -16,6 +16,7 @@ import socket
 import time
 import uuid
 from datetime import datetime, timezone
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 import asyncpg
@@ -26,29 +27,29 @@ from .config import settings
 log = logging.getLogger("fyno.writer")
 
 TABLE = "fyno_delivery_report"
-COLUMNS = (
-    "dedup_key", "received_at", "msg_id", "status", "custom_id", "recipient",
-    "provider_name", "message", "request_time", "delivery_time", "account_name",
-    "reference_msg_id", "order_id", "category", "channel", "payload",
-)
-# payload key -> column
+# Fyno payload key -> column. Same name except to/provider/final_status (see sql/schema.sql).
 FIELD_MAP = (
-    ("msg_id", "msg_id"), ("status", "status"), ("custom_id", "custom_id"),
-    ("recipient", "recipient"), ("providername", "provider_name"), ("message", "message"),
-    ("requesttime", "request_time"), ("deliverytime", "delivery_time"),
-    ("account_name", "account_name"), ("reference_msg_id", "reference_msg_id"),
-    ("order_id", "order_id"), ("category", "category"), ("channel", "channel"),
+    ("msg_id", "msg_id"), ("custom_id", "custom_id"), ("request_ts", "request_ts"),
+    ("distinct_id", "distinct_id"), ("to", "recipient"), ("channel", "channel"),
+    ("notification_event", "notification_event"), ("template", "template"),
+    ("provider", "provider_name"), ("provider_template_id", "provider_template_id"),
+    ("integration", "integration"), ("routing", "routing"), ("campaign_name", "campaign_name"),
+    ("credits_used", "credits_used"), ("submission_status", "submission_status"),
+    ("response_msg", "response_msg"), ("final_status", "status"),
+    ("delivery_statuses", "delivery_statuses"), ("whatsapp_replies", "whatsapp_replies"),
+    ("delivered_ts", "delivered_ts"), ("answered_read_open_ts", "answered_read_open_ts"),
+    ("clicked_keypress_ts", "clicked_keypress_ts"), ("deleted_ts", "deleted_ts"),
+    ("undelivered_ts", "undelivered_ts"), ("noanswer_ts", "noanswer_ts"), ("denied_ts", "denied_ts"),
 )
+NUMERIC = {"credits_used"}
+COLUMNS = ("dedup_key", "received_at", *(c for _, c in FIELD_MAP), "payload")
 
 _COLS_SQL = ", ".join(COLUMNS)
-_TEMP_DDL = f"""
-CREATE TEMP TABLE IF NOT EXISTS _fyno_in (
-    dedup_key uuid, received_at timestamptz, msg_id text, status text, custom_id text,
-    recipient text, provider_name text, message text, request_time text, delivery_time text,
-    account_name text, reference_msg_id text, order_id text, category text, channel text,
-    payload jsonb
-) ON COMMIT DELETE ROWS
-"""
+_TEMP_DDL = (
+    "CREATE TEMP TABLE IF NOT EXISTS _fyno_in (dedup_key uuid, received_at timestamptz, "
+    + ", ".join(f"{c} {'numeric' if c in NUMERIC else 'text'}" for _, c in FIELD_MAP)
+    + ", payload jsonb) ON COMMIT DELETE ROWS"
+)
 # Insert new rows, then add only the rows really inserted to the per-minute rollup.
 # ORDER BY keeps lock order stable across workers (avoids deadlocks on the rollup rows).
 _INSERT_SQL = f"""
@@ -96,10 +97,23 @@ def _text(v) -> str | None:
     return v or None
 
 
+def _number(v) -> Decimal | None:
+    """credits_used: 1, "1", 0.5 -> Decimal; blank or not a number -> NULL (the original
+    value stays in payload), so one odd value can never block a batch."""
+    if v is None or isinstance(v, bool):
+        return None
+    try:
+        d = Decimal(str(v).strip())
+    except (InvalidOperation, ValueError):
+        return None
+    return d if d.is_finite() and abs(d) < Decimal("1e15") else None
+
+
 def to_record(payload: dict, raw: bytes, received_at: datetime) -> tuple:
     """Build one DB row. Unknown keys are kept in `payload`; missing keys become NULL."""
     key = uuid.UUID(bytes=hashlib.md5(raw).digest())
-    fields = tuple(_text(payload.get(k)) for k, _ in FIELD_MAP)
+    fields = tuple(_number(payload.get(k)) if c in NUMERIC else _text(payload.get(k))
+                   for k, c in FIELD_MAP)
     body = raw.decode("utf-8", "replace")
     if "\\u0000" in body:  # jsonb rejects \u0000
         body = body.replace("\\u0000", "")

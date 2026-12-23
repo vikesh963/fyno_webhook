@@ -16,21 +16,24 @@ import uuid
 import aiohttp
 import orjson
 
-STATUSES = ["DELIVERED"] * 7 + ["SENT", "FAILED", "READ"]
+STATUSES = ["Delivered"] * 5 + ["Read"] * 2 + ["Sent", "Failed", "Undelivered"]
 CHANNELS = ["sms", "whatsapp", "email"]
-PROVIDERS = ["gupshup", "kaleyra", "ses"]
+PROVIDERS = ["meta", "gupshup", "kaleyra", "ses"]
 
 
 def payload() -> bytes:
-    mid = uuid.uuid4().hex
+    mid = uuid.uuid4().hex[:12]
     return orjson.dumps({
-        "msg_id": mid, "status": random.choice(STATUSES), "custom_id": "C" + mid[:10],
-        "recipient": f"91{random.randint(7000000000, 9999999999)}",
-        "providername": random.choice(PROVIDERS), "message": "Your EMI is due",
-        "requesttime": "2026-12-22 10:00:00", "deliverytime": "2026-12-22 10:00:03",
-        "account_name": "Live", "reference_msg_id": "C" + mid[:10],
-        "order_id": str(random.randint(1, 10**8)), "category": "reminder",
-        "channel": random.choice(CHANNELS),
+        "msg_id": "fyno_msg_" + mid, "custom_id": "TAPLEND" + mid[:8], "request_ts": "2026-12-23 04:30:00",
+        "distinct_id": "user_" + mid.upper(), "to": f"91{random.randint(7000000000, 9999999999)}",
+        "channel": random.choice(CHANNELS), "notification_event": "loan_disbursed",
+        "template": "loan_disbursed_whatsapp", "provider": random.choice(PROVIDERS),
+        "provider_template_id": "loan_disbursed_en", "integration": "whatsapp_prod", "routing": "default",
+        "campaign_name": "loadtest", "credits_used": 1, "submission_status": "submitted",
+        "response_msg": "Message was successfully submitted to the provider",
+        "final_status": random.choice(STATUSES), "delivery_statuses": "Delivered", "whatsapp_replies": "",
+        "delivered_ts": "2026-12-23 04:30:08", "answered_read_open_ts": "2026-12-23 04:31:12",
+        "clicked_keypress_ts": "", "deleted_ts": "", "undelivered_ts": "", "noanswer_ts": "", "denied_ts": "",
     })
 
 

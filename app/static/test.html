@@ -229,7 +229,7 @@ $("run-checks").addEventListener("click", async () => {
     if (r.status === 200) {
       const rows = await waitRows(p.msg_id);
       const row = rows[0];
-      const ok = row && row.status === p.status && row.channel === p.channel && row.provider_name === p.providername && row.order_id === p.order_id;
+      const ok = row && row.status === p.final_status && row.channel === p.channel && row.provider_name === p.provider && row.custom_id === p.custom_id;
       set("saved", ok ? "pass" : "fail", row ? `row id ${row.id}, saved ${Math.round(new Date(row.inserted_at) - new Date(row.received_at))} ms after receipt` : "not found after 6 s");
       const kept = row && JSON.parse(row.payload).future_field === p.future_field;
       set("extra", kept ? "pass" : "fail", kept ? `payload.future_field = ${p.future_field}` : "field missing");
@@ -345,8 +345,8 @@ async function loadRuns() {
 async function loadRecent() {
   let rows = [];
   try { rows = await api("api/test/recent?limit=25"); } catch (e) { $("recent").innerHTML = `<tr><td class="sub">${esc(e.message)}</td></tr>`; return; }
-  $("recent").innerHTML = `<thead><tr><th class="num">id</th><th>Received</th><th class="num">Save delay</th><th>msg_id</th><th>Status</th><th>Channel</th><th>Provider</th><th>Recipient</th><th>Order id</th><th>Account</th></tr></thead><tbody>` +
-    (rows.length ? rows.map((r) => `<tr><td class="num">${r.id}</td><td>${new Date(r.received_at).toLocaleTimeString("en-IN", { hour12: false })}</td><td class="num">${ms(new Date(r.inserted_at) - new Date(r.received_at))}</td><td>${esc(r.msg_id)}</td><td>${esc(r.status)}</td><td>${esc(r.channel)}</td><td>${esc(r.provider_name)}</td><td>${esc(r.recipient)}</td><td>${esc(r.order_id)}</td><td>${esc(r.account_name)}</td></tr>`).join("")
+  $("recent").innerHTML = `<thead><tr><th class="num">id</th><th>Received</th><th class="num">Save delay</th><th>msg_id</th><th>Status</th><th>Channel</th><th>Provider</th><th>To</th><th>custom_id</th><th>Campaign</th></tr></thead><tbody>` +
+    (rows.length ? rows.map((r) => `<tr><td class="num">${r.id}</td><td>${new Date(r.received_at).toLocaleTimeString("en-IN", { hour12: false })}</td><td class="num">${ms(new Date(r.inserted_at) - new Date(r.received_at))}</td><td>${esc(r.msg_id)}</td><td>${esc(r.status)}</td><td>${esc(r.channel)}</td><td>${esc(r.provider_name)}</td><td>${esc(r.recipient)}</td><td>${esc(r.custom_id)}</td><td>${esc(r.campaign_name)}</td></tr>`).join("")
       : `<tr><td colspan="10" class="sub">Nothing saved yet.</td></tr>`) + "</tbody>";
 }
 

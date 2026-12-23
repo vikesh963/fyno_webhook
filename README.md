@@ -1,8 +1,16 @@
 ﻿# Fyno delivery-report webhook
 
-Receives Fyno delivery reports at `POST /api/FynoWebhook` (the payload shown in Fyno's
-"Configure Endpoint" screen), stores them in PostgreSQL, and shows performance and a
-daily report at `/dashboard`.
+Receives Fyno delivery reports at `POST /api/FynoWebhook`, stores them in PostgreSQL, and
+shows performance and a daily report at `/dashboard`.
+
+Payload fields (each gets its own column; the whole body is also kept in `payload`):
+`msg_id, custom_id, request_ts, distinct_id, to, channel, notification_event, template, provider,
+provider_template_id, integration, routing, campaign_name, credits_used, submission_status,
+response_msg, final_status, delivery_statuses, whatsapp_replies, delivered_ts,
+answered_read_open_ts, clicked_keypress_ts, deleted_ts, undelivered_ts, noanswer_ts, denied_ts`.
+The dashboard counts by `final_status`, `channel` and `provider`. Empty strings are stored as
+NULL; `credits_used` is a number (left empty if it isn't one). Unknown extra fields are kept in
+`payload`, so a field Fyno adds later is never lost.
 
 ## How it stays fast under a 1 lakh burst
 
@@ -115,7 +123,7 @@ request. Creating and revoking are recorded in `auth_event`.
 
 ```bash
 curl -X POST https://fynowebhook.taplend.in/api/FynoWebhook -H "Authorization: Bearer <token>" \
-  -H "Content-Type: application/json" -d '{"msg_id":"test-1","status":"DELIVERED"}'
+  -H "Content-Type: application/json" -d '{"msg_id":"test-1","to":"919876543210","channel":"whatsapp","provider":"meta","final_status":"Delivered"}'
 curl "https://fynowebhook.taplend.in/api/stats/daily?days=7" -H "Authorization: Bearer <token>"
 ```
 

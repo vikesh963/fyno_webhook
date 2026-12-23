@@ -28,31 +28,49 @@ from .config import settings
 
 log = logging.getLogger("fyno.testkit")
 
-STATUSES = ["DELIVERED"] * 7 + ["SENT", "FAILED", "READ"]
-CHANNELS = ["sms", "whatsapp", "email"]
-PROVIDERS = ["gupshup", "kaleyra", "ses"]
+STATUSES = ["Delivered"] * 5 + ["Read"] * 2 + ["Sent", "Failed", "Undelivered"]
+CHANNELS = {"whatsapp": ["meta", "gupshup"], "sms": ["kaleyra", "gupshup"], "email": ["ses"]}
+EVENTS = ["loan_disbursed", "emi_reminder", "otp", "payment_received"]
 IST = timezone(timedelta(hours=5, minutes=30))
 
 
-def make_payload(account_name: str = "TEST") -> dict:
-    """Same fields as the Fyno endpoint template."""
-    mid = uuid.uuid4().hex
+def make_payload(campaign_name: str = "TEST") -> dict:
+    """Same fields as the Fyno callback payload."""
+    mid = uuid.uuid4().hex[:12]
     sent = datetime.now(IST)
-    cid = "C" + mid[:10]
+    fmt = lambda t: t.strftime("%Y-%m-%d %H:%M:%S")  # noqa: E731
+    channel = random.choice(list(CHANNELS))
+    event = random.choice(EVENTS)
+    status = random.choice(STATUSES)
+    delivered = sent + timedelta(seconds=random.randint(1, 30))
+    read = delivered + timedelta(seconds=random.randint(5, 300))
     return {
-        "msg_id": mid,
-        "status": random.choice(STATUSES),
-        "custom_id": cid,
-        "recipient": f"91{random.randint(7000000000, 9999999999)}",
-        "providername": random.choice(PROVIDERS),
-        "message": "Dear customer, your EMI of Rs 2,450 is due on 05-01-2027.",
-        "requesttime": sent.strftime("%Y-%m-%d %H:%M:%S"),
-        "deliverytime": (sent + timedelta(seconds=random.randint(1, 30))).strftime("%Y-%m-%d %H:%M:%S"),
-        "account_name": account_name,
-        "reference_msg_id": cid,
-        "order_id": str(random.randint(10**7, 10**8)),
-        "category": random.choice(["reminder", "otp", "collection"]),
-        "channel": random.choice(CHANNELS),
+        "msg_id": "fyno_msg_" + mid,
+        "custom_id": "TAPLEND" + sent.strftime("%Y%m%d") + str(random.randint(100, 999)),
+        "request_ts": fmt(sent),
+        "distinct_id": "user_" + uuid.uuid4().hex[:12].upper(),
+        "to": f"91{random.randint(7000000000, 9999999999)}",
+        "channel": channel,
+        "notification_event": event,
+        "template": f"{event}_{channel}",
+        "provider": random.choice(CHANNELS[channel]),
+        "provider_template_id": f"{event}_en",
+        "integration": f"{channel}_prod",
+        "routing": "default",
+        "campaign_name": campaign_name,
+        "credits_used": 1,
+        "submission_status": "submitted",
+        "response_msg": "Message was successfully submitted to the provider",
+        "final_status": status,
+        "delivery_statuses": "Delivered" if status in ("Delivered", "Read") else status,
+        "whatsapp_replies": "",
+        "delivered_ts": fmt(delivered) if status in ("Delivered", "Read") else "",
+        "answered_read_open_ts": fmt(read) if status == "Read" else "",
+        "clicked_keypress_ts": "",
+        "deleted_ts": "",
+        "undelivered_ts": fmt(delivered) if status == "Undelivered" else "",
+        "noanswer_ts": "",
+        "denied_ts": "",
     }
 
 
@@ -115,7 +133,7 @@ def build_router(get_pool) -> APIRouter:
     async def lookup(msg_id: str = Query(..., min_length=1, max_length=200)):
         rows = await get_pool().fetch(
             "SELECT id, received_at, inserted_at, msg_id, status, channel, provider_name, "
-            "order_id, account_name, payload::text AS payload FROM fyno_delivery_report "
+            "custom_id, campaign_name, payload::text AS payload FROM fyno_delivery_report "
             "WHERE msg_id = $1 ORDER BY id", msg_id)
         return _json([dict(x) for x in rows])
 
@@ -123,7 +141,7 @@ def build_router(get_pool) -> APIRouter:
     async def recent(limit: int = Query(25, ge=1, le=200)):
         rows = await get_pool().fetch(
             "SELECT id, received_at, inserted_at, msg_id, status, channel, provider_name, "
-            "recipient, order_id, account_name FROM fyno_delivery_report ORDER BY id DESC LIMIT $1",
+            "recipient, custom_id, campaign_name FROM fyno_delivery_report ORDER BY id DESC LIMIT $1",
             limit)
         return _json([dict(x) for x in rows])
 
@@ -215,7 +233,7 @@ async def _run_burst(pool, run_id: int, url: str, count: int, concurrency: int,
         while time.monotonic() < deadline:
             saved = await pool.fetchval(
                 "SELECT count(*) FROM fyno_delivery_report "
-                "WHERE account_name = $1 AND received_at >= (SELECT started_at - interval '5 s' "
+                "WHERE campaign_name = $1 AND received_at >= (SELECT started_at - interval '5 s' "
                 "FROM fyno_test_run WHERE id = $2)", tag, run_id)
             await pool.execute("UPDATE fyno_test_run SET saved=$2 WHERE id=$1", run_id, saved)
             if saved >= state["ok"]:

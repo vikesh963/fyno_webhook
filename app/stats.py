@@ -10,6 +10,7 @@ from zoneinfo import ZoneInfo
 import asyncpg
 
 from .config import settings
+from .writer import FIELD_MAP
 
 TZ = settings.report_timezone
 
@@ -128,12 +129,9 @@ def daily_csv(report: dict) -> str:
 # chunks, so a range with millions of callbacks never sits in memory.
 # ---------------------------------------------------------------------------
 EXPORT_MAX_DAYS = 92
-EXPORT_COLUMNS = [  # (CSV header = Fyno field name, column)
-    ("received_at", "received_at"), ("msg_id", "msg_id"), ("status", "status"),
-    ("custom_id", "custom_id"), ("recipient", "recipient"), ("providername", "provider_name"),
-    ("message", "message"), ("requesttime", "request_time"), ("deliverytime", "delivery_time"),
-    ("account_name", "account_name"), ("reference_msg_id", "reference_msg_id"),
-    ("order_id", "order_id"), ("category", "category"), ("channel", "channel"),
+EXPORT_COLUMNS = [  # (CSV header = Fyno field name, column), same order as Fyno's payload
+    ("received_at", "received_at"),
+    *FIELD_MAP,
 ]
 
 
