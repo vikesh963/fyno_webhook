@@ -34,7 +34,17 @@ CREATE TABLE IF NOT EXISTS fyno_delivery_report (
     undelivered_ts        text,
     noanswer_ts           text,
     denied_ts             text,
-    payload               jsonb       NOT NULL,  -- full original body, nothing is lost
+    -- Fyno's per-event DLR format; its status/destination/event_name/integration_name/
+    -- message/senttime fill status/recipient/notification_event/integration/response_msg/request_ts
+    request_id            text,
+    provider_msg_id       text,
+    dlrtime               text,
+    msg_content           text,
+    custom1               text,
+    custom2               text,
+    custom3               text,
+    version               text,
+    payload              jsonb       NOT NULL,  -- full original body, nothing is lost
     inserted_at           timestamptz NOT NULL DEFAULT now()
 );
 
@@ -60,7 +70,15 @@ ALTER TABLE fyno_delivery_report
     ADD COLUMN IF NOT EXISTS deleted_ts            text,
     ADD COLUMN IF NOT EXISTS undelivered_ts        text,
     ADD COLUMN IF NOT EXISTS noanswer_ts           text,
-    ADD COLUMN IF NOT EXISTS denied_ts             text;
+    ADD COLUMN IF NOT EXISTS denied_ts             text,
+    ADD COLUMN IF NOT EXISTS request_id            text,
+    ADD COLUMN IF NOT EXISTS provider_msg_id       text,
+    ADD COLUMN IF NOT EXISTS dlrtime               text,
+    ADD COLUMN IF NOT EXISTS msg_content           text,
+    ADD COLUMN IF NOT EXISTS custom1               text,
+    ADD COLUMN IF NOT EXISTS custom2               text,
+    ADD COLUMN IF NOT EXISTS custom3               text,
+    ADD COLUMN IF NOT EXISTS version               text;
 
 CREATE UNIQUE INDEX IF NOT EXISTS ux_fyno_dlr_dedup       ON fyno_delivery_report (dedup_key);
 CREATE INDEX        IF NOT EXISTS ix_fyno_dlr_msg_id      ON fyno_delivery_report (msg_id);

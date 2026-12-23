@@ -40,8 +40,19 @@ FIELD_MAP = (
     ("delivered_ts", "delivered_ts"), ("answered_read_open_ts", "answered_read_open_ts"),
     ("clicked_keypress_ts", "clicked_keypress_ts"), ("deleted_ts", "deleted_ts"),
     ("undelivered_ts", "undelivered_ts"), ("noanswer_ts", "noanswer_ts"), ("denied_ts", "denied_ts"),
+    # Fyno's per-event DLR format (status / destination / dlrtime ...)
+    ("request_id", "request_id"), ("provider_msg_id", "provider_msg_id"), ("dlrtime", "dlrtime"),
+    ("msg_content", "msg_content"), ("custom1", "custom1"), ("custom2", "custom2"),
+    ("custom3", "custom3"), ("version", "version"),
 )
+# Fyno sends two payload formats. When the first key of a column is missing or blank, the
+# same value is taken from the other format's key: final_status | status, to | destination ...
+ALIASES = {
+    "status": ("status",), "recipient": ("destination",), "notification_event": ("event_name",),
+    "integration": ("integration_name",), "response_msg": ("message",), "request_ts": ("senttime",),
+}
 NUMERIC = {"credits_used"}
+KEYS = tuple((c, (k, *ALIASES.get(c, ()))) for k, c in FIELD_MAP)  # column -> keys, in order
 COLUMNS = ("dedup_key", "received_at", *(c for _, c in FIELD_MAP), "payload")
 
 _COLS_SQL = ", ".join(COLUMNS)
@@ -109,11 +120,18 @@ def _number(v) -> Decimal | None:
     return d if d.is_finite() and abs(d) < Decimal("1e15") else None
 
 
+def _first(payload: dict, keys: tuple, conv):
+    for k in keys:
+        v = conv(payload.get(k))
+        if v is not None:
+            return v
+    return None
+
+
 def to_record(payload: dict, raw: bytes, received_at: datetime) -> tuple:
     """Build one DB row. Unknown keys are kept in `payload`; missing keys become NULL."""
     key = uuid.UUID(bytes=hashlib.md5(raw).digest())
-    fields = tuple(_number(payload.get(k)) if c in NUMERIC else _text(payload.get(k))
-                   for k, c in FIELD_MAP)
+    fields = tuple(_first(payload, keys, _number if c in NUMERIC else _text) for c, keys in KEYS)
     body = raw.decode("utf-8", "replace")
     if "\\u0000" in body:  # jsonb rejects \u0000
         body = body.replace("\\u0000", "")

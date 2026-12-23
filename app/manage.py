@@ -9,6 +9,7 @@
   python -m app.manage disable-client <client_id> | enable-client <client_id>
   python -m app.manage list-clients
   python -m app.manage events [--limit 50]                           (login / token audit trail)
+  python -m app.manage backfill        (fill empty columns of stored callbacks from their payload)
 
 Uses DATABASE_URL from .env / the environment. In Docker:
   docker compose exec api python -m app.manage create-user alice
@@ -27,6 +28,7 @@ import asyncpg
 
 from .config import settings
 from .security import create_client, create_user, hash_secret
+from .writer import KEYS, NUMERIC
 
 
 _STDIN = False
@@ -49,6 +51,56 @@ def _password(confirm: bool = True) -> str:
         return p
 
 
+def _backfill_sql() -> str:
+    """Fill empty text columns from the stored payload (any of the column's keys), only for
+    rows received more than 2 minutes ago, so the live writer's current minutes are left alone.
+    The per-minute rollup is then rebuilt for exactly the minutes that changed."""
+    sets, conds = [], []
+    for c, keys in KEYS:
+        if c in NUMERIC:
+            continue
+        src = "coalesce(" + ", ".join(f"nullif(btrim(payload->>'{k}'), '')" for k in keys) + ")"
+        sets.append(f"{c} = coalesce({c}, {src})")
+        conds.append(f"({c} IS NULL AND {src} IS NOT NULL)")
+    return f"""
+WITH upd AS (
+    UPDATE fyno_delivery_report SET {', '.join(sets)}
+    WHERE id > $1 AND id <= $2 AND received_at < now() - interval '2 minutes'
+      AND jsonb_typeof(payload) = 'object' AND ({' OR '.join(conds)})
+    RETURNING date_trunc('minute', received_at) AS minute
+)
+SELECT minute, count(*) AS n FROM upd GROUP BY minute"""
+
+
+_REBUILD_SQL = """
+INSERT INTO fyno_minute_stats (minute, status, channel, provider_name, cnt, lag_ms_sum, lag_ms_max)
+SELECT date_trunc('minute', received_at), coalesce(status, ''), coalesce(channel, ''),
+       coalesce(provider_name, ''), count(*),
+       sum(extract(epoch FROM inserted_at - received_at) * 1000),
+       max(extract(epoch FROM inserted_at - received_at) * 1000)
+FROM fyno_delivery_report
+WHERE received_at >= $2::timestamptz AND received_at < $3::timestamptz + interval '1 minute'
+  AND date_trunc('minute', received_at) = ANY($1::timestamptz[])
+GROUP BY 1, 2, 3, 4"""
+
+
+async def backfill(conn, chunk: int = 50_000) -> int:
+    """Returns the number of callbacks updated. Safe to run again: it only fills empty columns."""
+    sql = _backfill_sql()
+    top = await conn.fetchval("SELECT coalesce(max(id), 0) FROM fyno_delivery_report")
+    total, lo = 0, 0
+    while lo < top:
+        async with conn.transaction():
+            rows = await conn.fetch(sql, lo, lo + chunk)
+            if rows:
+                minutes = [r["minute"] for r in rows]
+                await conn.execute("DELETE FROM fyno_minute_stats WHERE minute = ANY($1::timestamptz[])", minutes)
+                await conn.execute(_REBUILD_SQL, minutes, min(minutes), max(minutes))
+                total += sum(r["n"] for r in rows)
+        lo += chunk
+    return total
+
+
 async def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(prog="python -m app.manage")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -61,6 +113,7 @@ async def main(argv: list[str]) -> int:
         sub.add_parser(name).add_argument("client_id")
     sub.add_parser("list-clients")
     s = sub.add_parser("events"); s.add_argument("--limit", type=int, default=50)
+    sub.add_parser("backfill")
     ap.add_argument("--password-stdin", action="store_true", help="read the password from stdin")
     a = ap.parse_args(argv)
     global _STDIN
@@ -113,6 +166,8 @@ async def main(argv: list[str]) -> int:
         elif a.cmd == "events":
             for r in reversed(await conn.fetch("SELECT * FROM auth_event ORDER BY id DESC LIMIT $1", a.limit)):
                 print(f"{r['at']:%Y-%m-%d %H:%M:%S}  {r['event']:<13} {r['principal'] or '-':<20} {r['ip'] or '-':<16} {r['detail'] or ''}")
+        elif a.cmd == "backfill":
+            print(f"Filled {await backfill(conn)} stored callbacks from their payload.")
     except asyncpg.UniqueViolationError:
         print("That name already exists.", file=sys.stderr)
         return 1

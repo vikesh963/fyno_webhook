@@ -12,6 +12,12 @@ The dashboard counts by `final_status`, `channel` and `provider`. Empty strings 
 NULL; `credits_used` is a number (left empty if it isn't one). Unknown extra fields are kept in
 `payload`, so a field Fyno adds later is never lost.
 
+Fyno's per-event DLR format is read too: `status` → final_status, `destination` → to,
+`event_name` → notification_event, `integration_name` → integration, `message` → response_msg,
+`senttime` → request_ts, plus own columns `request_id, provider_msg_id, dlrtime, msg_content,
+custom1, custom2, custom3, version`. Rows stored before a field was mapped can be filled from
+their payload with `python -m app.manage backfill` (only fills empty columns; safe to re-run).
+
 ## How it stays fast under a 1 lakh burst
 
 ```

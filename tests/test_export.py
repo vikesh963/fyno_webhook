@@ -37,7 +37,8 @@ async def test_export_today_with_filters(client, viewer, writer):
         "notification_event", "template", "provider", "provider_template_id", "integration", "routing",
         "campaign_name", "credits_used", "submission_status", "response_msg", "final_status",
         "delivery_statuses", "whatsapp_replies", "delivered_ts", "answered_read_open_ts",
-        "clicked_keypress_ts", "deleted_ts", "undelivered_ts", "noanswer_ts", "denied_ts"]
+        "clicked_keypress_ts", "deleted_ts", "undelivered_ts", "noanswer_ts", "denied_ts",
+        "request_id", "provider_msg_id", "dlrtime", "msg_content", "custom1", "custom2", "custom3", "version"]
     assert rows["exp-a"]["to"] == "+919800000001"                # phone numbers untouched
     assert rows["exp-a"]["credits_used"] == "2"
     assert rows["exp-b"]["response_msg"] == "'=HYPERLINK(1)"     # formula neutralised
